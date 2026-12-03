@@ -9,6 +9,7 @@ import {
   Bookmark,
   CheckCircle2,
   Edit3,
+  FileDown,
   FileJson,
   Highlighter,
   ListTree,
@@ -41,9 +42,18 @@ import {
   TocListContent,
 } from '@/components/editor/StudyDrawers';
 import { createResearchEditorExtensions } from '@/components/editor/extensions';
+import {
+  ExportStudioModal,
+  type ExportStudioMode,
+} from '@/components/export/ExportStudioModal';
 import { ImageLightboxModal } from '@/components/viewers/ImageLightboxModal';
 import { PdfViewerModal } from '@/components/viewers/PdfViewerModal';
 import { VideoViewerModal } from '@/components/viewers/VideoViewerModal';
+import {
+  extractSelectionExportDoc,
+  getSectionIdsForTocHeading,
+  splitReportIntoSections,
+} from '@/lib/export/section-splitter';
 import {
   type ConvertedReportPayload,
   extractPlainTextFromTipTapDoc,
@@ -129,6 +139,16 @@ export function ResearchEditorWorkspace({
   const [activeVideoAttachment, setActiveVideoAttachment] =
     useState<ReportAttachmentItem | null>(null);
   const [appendImportOpen, setAppendImportOpen] = useState(false);
+  const [exportStudioState, setExportStudioState] = useState<{
+    open: boolean;
+    mode: ExportStudioMode;
+    sectionIds?: string[];
+    selectionDoc?: TipTapNode | null;
+    selectionPreviewText?: string;
+  }>({
+    open: false,
+    mode: 'full',
+  });
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [sheetSaving, setSheetSaving] = useState(false);
@@ -767,6 +787,66 @@ export function ResearchEditorWorkspace({
     }
   }
 
+  const fullExportDoc = useMemo(
+    () => resolveInitialTipTapDoc(docSnapshot, report.plainText),
+    [docSnapshot, report.plainText]
+  );
+
+  const exportReportSnapshot = useMemo<ReportItem>(
+    () => ({
+      ...report,
+      title,
+      folderId: folderId || null,
+      status,
+      summary,
+    }),
+    [report, title, folderId, status, summary]
+  );
+
+  function handleOpenFullExport() {
+    setExportStudioState({
+      open: true,
+      mode: 'full',
+      sectionIds: undefined,
+      selectionDoc: null,
+      selectionPreviewText: '',
+    });
+  }
+
+  function handleExportTocSection(headingIndex: number) {
+    const sections = splitReportIntoSections(fullExportDoc);
+    const sectionIds = getSectionIdsForTocHeading(
+      fullExportDoc,
+      sections,
+      headingIndex
+    );
+    setTocOpen(false);
+    setExportStudioState({
+      open: true,
+      mode: 'sections',
+      sectionIds,
+      selectionDoc: null,
+      selectionPreviewText: '',
+    });
+  }
+
+  function handleExportSelectionPdf(snap: SelectionSnapshot) {
+    const selectionDoc = extractSelectionExportDoc(
+      editor,
+      snap.from,
+      snap.to,
+      snap.text
+    );
+    setSelectionSnap(null);
+    setExportStudioState({
+      open: true,
+      mode: 'selection',
+      sectionIds: undefined,
+      selectionDoc,
+      selectionPreviewText: snap.text,
+    });
+  }
+
   async function handleSoftDelete() {
     if (!user?.id || deleting) return;
     setDeleting(true);
@@ -818,6 +898,15 @@ export function ResearchEditorWorkspace({
               تغييرات غير محفوظة
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={handleOpenFullExport}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-sm font-semibold text-[#111827] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6]"
+          >
+            <FileDown className="h-4 w-4 text-[#0F766E] dark:text-[#14B8A6]" />
+            <span>تصدير PDF</span>
+          </button>
 
           {!isEditing ? (
             <button
@@ -1157,7 +1246,11 @@ export function ResearchEditorWorkspace({
           </div>
 
           <div className="max-h-[52dvh] overflow-y-auto">
-            <TocListContent headings={tocHeadings} onJump={jumpToHeading} />
+            <TocListContent
+              headings={tocHeadings}
+              onJump={jumpToHeading}
+              onExportSection={handleExportTocSection}
+            />
           </div>
         </aside>
       </div>
@@ -1176,6 +1269,7 @@ export function ResearchEditorWorkspace({
         onAddNote={(snap) => setAddNoteSheetSnap(snap)}
         onAttachRef={(snap) => setAttachRefSheetSnap(snap)}
         onQuickHighlight={handleQuickHighlight}
+        onExportSelectionPdf={handleExportSelectionPdf}
       />
 
       {/* Selection Sheet 1: Add Quote Note */}
@@ -1212,7 +1306,11 @@ export function ResearchEditorWorkspace({
         onClose={() => setTocOpen(false)}
         title="فهرس التقرير التلقائي"
       >
-        <TocListContent headings={tocHeadings} onJump={jumpToHeading} />
+        <TocListContent
+          headings={tocHeadings}
+          onJump={jumpToHeading}
+          onExportSection={handleExportTocSection}
+        />
       </BottomSheet>
 
       {/* Highlights Summary Drawer */}
@@ -1360,6 +1458,21 @@ export function ResearchEditorWorkspace({
         existingReferences={report.references}
         onClose={() => setAppendImportOpen(false)}
         onConfirmAppend={handleAppendImport}
+      />
+
+      {/* Offline A4 Vector PDF Export Studio */}
+      <ExportStudioModal
+        open={exportStudioState.open}
+        onClose={() =>
+          setExportStudioState((prev) => ({ ...prev, open: false }))
+        }
+        report={exportReportSnapshot}
+        folders={folders}
+        fullDoc={fullExportDoc}
+        initialMode={exportStudioState.mode}
+        initialSectionIds={exportStudioState.sectionIds}
+        selectionDoc={exportStudioState.selectionDoc}
+        selectionPreviewText={exportStudioState.selectionPreviewText}
       />
 
       {/* Soft Delete Confirmation */}

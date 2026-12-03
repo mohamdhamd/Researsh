@@ -1,0 +1,268 @@
+/* ============================================================================
+ * Isolated A4 Vector Print & PDF Export Stylesheet (Phase 6)
+ * Ensures light high-contrast paper, vector Arabic text, zero clipped visuals,
+ * and reliable browser Print-to-PDF even offline or while UI Dark Mode is active.
+ * ============================================================================ */
+
+.research-print-portal {
+  display: none;
+}
+
+.research-print-doc {
+  background-color: #ffffff;
+  color: #111827;
+  direction: rtl;
+  font-size: 10.75pt;
+  line-height: 1.72;
+  letter-spacing: 0 !important;
+  font-variant-numeric: tabular-nums;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.research-print-doc * {
+  letter-spacing: 0;
+  box-sizing: border-box;
+}
+
+.research-print-doc h1,
+.research-print-doc h2,
+.research-print-doc h3 {
+  color: #0f172a;
+  font-weight: 700;
+  line-height: 1.38;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.research-print-doc h1 {
+  font-size: 16pt;
+  margin-top: 16pt;
+  margin-bottom: 8pt;
+  padding-bottom: 4pt;
+  border-bottom: 1.5pt solid #e2e8f0;
+}
+
+.research-print-doc h2 {
+  font-size: 13.5pt;
+  margin-top: 14pt;
+  margin-bottom: 6pt;
+}
+
+.research-print-doc h3 {
+  font-size: 11.75pt;
+  margin-top: 11pt;
+  margin-bottom: 5pt;
+}
+
+.research-print-doc p {
+  margin-top: 0;
+  margin-bottom: 7pt;
+  orphans: 3;
+  widows: 3;
+}
+
+.research-print-doc ul {
+  list-style-type: disc;
+  padding-inline-start: 18pt;
+  margin-top: 4pt;
+  margin-bottom: 8pt;
+}
+
+.research-print-doc ol {
+  list-style-type: decimal;
+  padding-inline-start: 18pt;
+  margin-top: 4pt;
+  margin-bottom: 8pt;
+}
+
+.research-print-doc li {
+  margin-bottom: 3pt;
+}
+
+.research-print-doc blockquote {
+  margin: 9pt 0;
+  padding: 7pt 11pt;
+  border-inline-start: 3pt solid #0f766e;
+  background-color: #f0fdfa;
+  color: #1f2937;
+  border-radius: 6pt;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.research-print-doc .callout-box {
+  margin: 10pt 0;
+  padding: 9pt 12pt;
+  border: 1pt solid #cbd5e1;
+  border-inline-start-width: 3.5pt;
+  border-radius: 7pt;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.research-print-doc .callout-box.callout-info {
+  border-color: #bae6fd;
+  border-inline-start-color: #0284c7;
+  background-color: #f0f9ff;
+}
+
+.research-print-doc .callout-box.callout-warning {
+  border-color: #fde68a;
+  border-inline-start-color: #d97706;
+  background-color: #fffbeb;
+}
+
+.research-print-doc .callout-box.callout-key {
+  border-color: #99f6e4;
+  border-inline-start-color: #0f766e;
+  background-color: #f0fdfa;
+}
+
+.research-print-doc mark {
+  color: #111827;
+  padding: 1pt 3pt;
+  border-radius: 3pt;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.research-print-doc.print-no-highlights mark {
+  background-color: transparent !important;
+  color: #111827 !important;
+  font-weight: 600;
+  padding: 0;
+}
+
+.research-print-doc a {
+  color: #0f766e;
+  text-decoration: underline;
+  text-underline-offset: 2pt;
+}
+
+.research-print-doc pre {
+  background-color: #f8fafc;
+  border: 1pt solid #e2e8f0;
+  color: #0f172a;
+  padding: 8pt 10pt;
+  border-radius: 6pt;
+  font-size: 9pt;
+  direction: ltr;
+  text-align: start;
+  white-space: pre-wrap;
+  word-break: break-word;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.research-print-doc .print-figure {
+  margin: 10pt 0;
+  border: 1pt solid #e5e7eb;
+  border-radius: 8pt;
+  overflow: hidden;
+  background-color: #ffffff;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.research-print-doc .print-figure img {
+  display: block;
+  margin-inline: auto;
+  max-width: 100%;
+  max-height: 210mm;
+  object-fit: contain;
+}
+
+.research-print-doc svg {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.research-print-doc .note-card,
+.research-print-doc .reference-item,
+.research-print-doc .print-badge {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.research-print-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8pt 0;
+  font-size: 9.5pt;
+}
+
+.research-print-doc th,
+.research-print-doc td {
+  border: 1pt solid #e5e7eb;
+  padding: 6pt 8pt;
+  text-align: start;
+  vertical-align: top;
+}
+
+.research-print-doc th {
+  background-color: #f8fafc;
+  font-weight: 700;
+}
+
+.research-print-doc tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.print-visual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10pt;
+}
+
+@media (max-width: 540px) {
+  .print-visual-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@page {
+  size: A4 portrait;
+  margin: 16mm 14mm 18mm 14mm;
+}
+
+@media print {
+  html,
+  html.dark,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Isolate the dedicated A4 vector document portal cleanly from all app UI chrome */
+  body > *:not(#research-print-root) {
+    display: none !important;
+  }
+
+  #research-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .print-page-break-before {
+    break-before: page;
+    page-break-before: always;
+  }
+}

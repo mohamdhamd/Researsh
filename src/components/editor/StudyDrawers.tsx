@@ -7,6 +7,7 @@ import {
   Copy,
   Edit3,
   ExternalLink,
+  FileDown,
   Highlighter,
   ListTree,
   Plus,
@@ -28,9 +29,11 @@ import type {
 export function TocListContent({
   headings,
   onJump,
+  onExportSection,
 }: {
   headings: TocHeading[];
   onJump: (index: number) => void;
+  onExportSection?: (headingIndex: number) => void;
 }) {
   if (headings.length === 0) {
     return (
@@ -44,22 +47,35 @@ export function TocListContent({
   return (
     <nav aria-label="فهرس التقرير" className="space-y-1">
       {headings.map((h) => (
-        <button
-          key={`${h.index}-${h.text}`}
-          type="button"
-          onClick={() => onJump(h.index)}
-          className={`flex min-h-11 w-full items-center rounded-xl px-2.5 py-2 text-start text-sm transition-colors hover:bg-[#F3F4F6] dark:hover:bg-[#1A1E28] ${
-            h.level === 1
-              ? 'font-bold text-[#111827] dark:text-[#F3F4F6]'
-              : h.level === 2
-              ? 'ps-5 font-medium text-[#374151] dark:text-[#D1D5DB]'
-              : 'ps-8 text-xs text-[#6B7280] dark:text-[#9CA3AF]'
-          }`}
-        >
-          <span className="line-clamp-2 leading-snug" dir="auto">
-            {h.text}
-          </span>
-        </button>
+        <div key={`${h.index}-${h.text}`} className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onJump(h.index)}
+            className={`flex min-h-11 min-w-0 flex-1 items-center rounded-xl px-2.5 py-2 text-start text-sm transition-colors hover:bg-[#F3F4F6] dark:hover:bg-[#1A1E28] ${
+              h.level === 1
+                ? 'font-bold text-[#111827] dark:text-[#F3F4F6]'
+                : h.level === 2
+                ? 'ps-5 font-medium text-[#374151] dark:text-[#D1D5DB]'
+                : 'ps-8 text-xs text-[#6B7280] dark:text-[#9CA3AF]'
+            }`}
+          >
+            <span className="line-clamp-2 leading-snug" dir="auto">
+              {h.text}
+            </span>
+          </button>
+
+          {onExportSection && (
+            <button
+              type="button"
+              onClick={() => onExportSection(h.index)}
+              title="تصدير هذا القسم PDF"
+              aria-label={`تصدير قسم ${h.text} بصيغة PDF`}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-transparent text-[#6B7280] transition-colors hover:border-[#E5E7EB] hover:bg-[#F3F4F6] hover:text-[#0F766E] dark:text-[#9CA3AF] dark:hover:border-[#262B38] dark:hover:bg-[#1A1E28] dark:hover:text-[#14B8A6]"
+            >
+              <FileDown className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       ))}
     </nav>
   );

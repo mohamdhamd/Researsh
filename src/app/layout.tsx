@@ -8,6 +8,7 @@ import { InstallPwaPrompt } from '@/components/InstallPwaPrompt';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { getSessionUser } from '@/lib/auth';
 import './globals.css';
+import '@/styles/print.css';
 
 const ibmPlexArabic = IBM_Plex_Sans_Arabic({
   subsets: ['arabic', 'latin'],
