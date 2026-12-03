@@ -1,6 +1,9 @@
 import type {
   ImportBlock,
+  ImportCalloutVariant,
   ImportHighlightName,
+  ImportNoteColorName,
+  ImportTextColorName,
   ResearchImport,
 } from '@/lib/import-schema';
 import type { CalloutTone } from '@/lib/report-constants';
@@ -19,13 +22,26 @@ const HIGHLIGHT_HEX_MAP: Record<ImportHighlightName, string> = {
   rose: '#FECDD3',
 };
 
-const CALLOUT_VARIANT_MAP: Record<
-  'info' | 'warning' | 'takeaway',
-  CalloutTone
-> = {
+const TEXT_COLOR_HEX_MAP: Record<ImportTextColorName, string | null> = {
+  default: null,
+  accent: '#0F766E',
+  muted: '#6B7280',
+  danger: '#B91C1C',
+  success: '#15803D',
+};
+
+const NOTE_COLOR_HEX_MAP: Record<ImportNoteColorName, string> = {
+  yellow: '#FEF3C7',
+  green: '#CCFBF1',
+  blue: '#DBEAFE',
+  rose: '#FCE7F3',
+};
+
+const CALLOUT_VARIANT_MAP: Record<ImportCalloutVariant, CalloutTone> = {
   info: 'info',
   warning: 'warning',
   takeaway: 'key',
+  example: 'example',
 };
 
 function generateClientUuid(): string {
@@ -39,18 +55,18 @@ function generateClientUuid(): string {
 }
 
 /**
- * Converts inline `**bold**` Markdown markers into TipTap bold text nodes
- * while preserving base marks (such as semantic highlight colors).
+ * Converts inline `**bold**`, `*italic*`, and `` `code` `` Markdown markers into TipTap text nodes
+ * while preserving base marks (such as semantic highlight colors and curated text colors).
  */
 export function parseInlineMarkdownToTipTap(
   rawText: string,
   baseMarks: TipTapMark[] = []
 ): TipTapNode[] {
   const nodes: TipTapNode[] = [];
-  const boldPattern = /\*\*([^*]+?)\*\*/g;
+  const inlinePattern = /(\*\*[^*]+?\*\*|\*[^*\n]+?\*|`[^`\n]+?`)/g;
   let lastIndex = 0;
 
-  for (const match of rawText.matchAll(boldPattern)) {
+  for (const match of rawText.matchAll(inlinePattern)) {
     const matchIndex = match.index ?? 0;
     if (matchIndex > lastIndex) {
       const plainSegment = rawText.slice(lastIndex, matchIndex);
@@ -63,16 +79,37 @@ export function parseInlineMarkdownToTipTap(
       }
     }
 
-    const boldText = match[1];
-    if (boldText) {
-      nodes.push({
-        type: 'text',
-        text: boldText,
-        marks: [...baseMarks, { type: 'bold' }],
-      });
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      const inner = token.slice(2, -2);
+      if (inner) {
+        nodes.push({
+          type: 'text',
+          text: inner,
+          marks: [...baseMarks, { type: 'bold' }],
+        });
+      }
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      const inner = token.slice(1, -1);
+      if (inner) {
+        nodes.push({
+          type: 'text',
+          text: inner,
+          marks: [...baseMarks, { type: 'italic' }],
+        });
+      }
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      const inner = token.slice(1, -1);
+      if (inner) {
+        nodes.push({
+          type: 'text',
+          text: inner,
+          marks: [...baseMarks, { type: 'code' }],
+        });
+      }
     }
 
-    lastIndex = matchIndex + match[0].length;
+    lastIndex = matchIndex + token.length;
   }
 
   if (lastIndex < rawText.length) {
@@ -167,14 +204,22 @@ function convertBlockToTipTapNode(
       };
 
     case 'paragraph': {
-      const baseMarks: TipTapMark[] = block.highlight
-        ? [
-            {
-              type: 'highlight',
-              attrs: { color: HIGHLIGHT_HEX_MAP[block.highlight] },
-            },
-          ]
-        : [];
+      const baseMarks: TipTapMark[] = [];
+      if (block.highlight) {
+        baseMarks.push({
+          type: 'highlight',
+          attrs: { color: HIGHLIGHT_HEX_MAP[block.highlight] },
+        });
+      }
+      const textColorHex = block.textColor
+        ? TEXT_COLOR_HEX_MAP[block.textColor]
+        : null;
+      if (textColorHex) {
+        baseMarks.push({
+          type: 'textStyle',
+          attrs: { color: textColorHex },
+        });
+      }
 
       const inlineNodes = parseInlineMarkdownToTipTap(block.text, baseMarks);
 
@@ -216,7 +261,9 @@ function convertBlockToTipTapNode(
         children.push({
           type: 'paragraph',
           attrs: { dir: 'auto' },
-          content: [{ type: 'text', text: block.title, marks: [{ type: 'bold' }] }],
+          content: [
+            { type: 'text', text: block.title, marks: [{ type: 'bold' }] },
+          ],
         });
       }
       children.push({
@@ -261,6 +308,59 @@ function convertBlockToTipTapNode(
         content: children,
       };
     }
+
+    case 'table': {
+      const columnCount = Math.max(1, block.headers.length);
+      const headerRow: TipTapNode = {
+        type: 'tableRow',
+        content: block.headers.map((header) => ({
+          type: 'tableHeader',
+          content: [
+            {
+              type: 'paragraph',
+              attrs: { dir: 'auto' },
+              content: parseInlineMarkdownToTipTap(header || ' '),
+            },
+          ],
+        })),
+      };
+
+      const bodyRows: TipTapNode[] = (block.rows ?? []).map((row) => ({
+        type: 'tableRow',
+        content: Array.from({ length: columnCount }).map((_, colIdx) => {
+          const cellText = (row[colIdx] ?? '').trim();
+          return {
+            type: 'tableCell',
+            content: [
+              {
+                type: 'paragraph',
+                attrs: { dir: 'auto' },
+                ...(cellText
+                  ? { content: parseInlineMarkdownToTipTap(cellText) }
+                  : {}),
+              },
+            ],
+          };
+        }),
+      }));
+
+      return {
+        type: 'table',
+        content: [headerRow, ...bodyRows],
+      };
+    }
+
+    case 'code':
+      return {
+        type: 'codeBlock',
+        attrs: block.language ? { language: block.language } : {},
+        content: [{ type: 'text', text: block.code }],
+      };
+
+    case 'divider':
+      return {
+        type: 'horizontalRule',
+      };
 
     case 'image': {
       const attachmentId = generateClientUuid();
@@ -333,6 +433,18 @@ export function extractPlainTextFromTipTapDoc(doc: TipTapNode): string {
       continue;
     }
 
+    if (child.type === 'table') {
+      for (const row of child.content ?? []) {
+        const cells = (row.content ?? [])
+          .map((cell) => walk(cell).trim())
+          .filter(Boolean);
+        if (cells.length > 0) {
+          lines.push(cells.join(' | '));
+        }
+      }
+      continue;
+    }
+
     const line = walk(child).trim();
     if (line) lines.push(line);
   }
@@ -384,7 +496,7 @@ export function convertImportToReportPayload(
     kind: att.kind,
     title: att.title,
     caption: att.caption,
-    externalUrl: att.url,
+    externalUrl: att.externalUrl,
     createdAt: now,
   }));
 
@@ -401,7 +513,7 @@ export function convertImportToReportPayload(
     id: generateClientUuid(),
     quote: n.quote,
     noteText: n.noteText,
-    color: '#FEF3C7',
+    color: NOTE_COLOR_HEX_MAP[n.color ?? 'yellow'],
     createdAt: now,
     updatedAt: now,
   }));

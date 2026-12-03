@@ -1,7 +1,27 @@
 import { z } from 'zod';
 
 export type ImportHighlightName = 'yellow' | 'green' | 'blue' | 'rose';
-export type ImportCalloutVariant = 'info' | 'warning' | 'takeaway';
+export type ImportTextColorName =
+  | 'default'
+  | 'accent'
+  | 'muted'
+  | 'danger'
+  | 'success';
+export type ImportCalloutVariant = 'info' | 'warning' | 'takeaway' | 'example';
+export type ImportNoteColorName = 'yellow' | 'green' | 'blue' | 'rose';
+
+export const SUPPORTED_IMPORT_BLOCK_TYPES = [
+  'heading',
+  'paragraph',
+  'callout',
+  'quote',
+  'bulletList',
+  'orderedList',
+  'table',
+  'code',
+  'image',
+  'divider',
+] as const;
 
 export const ImportReferenceSchema = z.object({
   key: z
@@ -15,32 +35,34 @@ export const ImportReferenceSchema = z.object({
     .min(1, 'عنوان المصدر مطلوب')
     .max(250, 'عنوان المصدر طويل جدًا'),
   url: z
-    .string()
+    .string({ error: 'رابط المصدر (url) يجب أن يكون نصًا' })
     .trim()
     .refine(
       (v) => v === '' || /^https?:\/\/.+/i.test(v),
-      'رابط المصدر (url) يجب أن يبدأ بـ http:// أو https:// أو يكون فارغًا'
+      'الرابط لازم يبدأ بـ http:// أو https:// (أو يُترك فارغًا للكتب الأوفلاين)'
     )
     .optional()
     .default(''),
   type: z
-    .enum(['article', 'paper', 'video', 'book', 'other'])
+    .enum(['article', 'paper', 'video', 'book', 'other'], {
+      error:
+        'نوع المصدر (type) يجب أن يكون article أو paper أو video أو book أو other',
+    })
     .optional()
     .default('article'),
   summary: z
     .string()
     .trim()
-    .max(1000, 'ملخص المصدر طويل جدًا (الحد الأقصى 1000 حرف)')
+    .max(1500, 'ملخص المصدر طويل جدًا (الحد الأقصى 1500 حرف)')
     .nullish()
     .transform((v) => v ?? ''),
 });
 
 const HeadingBlockSchema = z.object({
   type: z.literal('heading'),
-  level: z
-    .union([z.literal(1), z.literal(2), z.literal(3)], {
-      error: 'مستوى العنوان (level) يجب أن يكون 1 أو 2 أو 3',
-    }),
+  level: z.union([z.literal(1), z.literal(2), z.literal(3)], {
+    error: 'مستوى العنوان (level) يجب أن يكون 1 أو 2 أو 3',
+  }),
   text: z
     .string({ error: 'نص العنوان (text) مطلوب' })
     .trim()
@@ -55,7 +77,15 @@ const ParagraphBlockSchema = z.object({
     .min(1, 'نص الفقرة لا يمكن أن يكون فارغًا'),
   highlight: z
     .enum(['yellow', 'green', 'blue', 'rose'], {
-      error: 'لون التمييز (highlight) يجب أن يكون yellow أو green أو blue أو rose',
+      error:
+        'لون التمييز (highlight) يجب أن يكون yellow أو green أو blue أو rose',
+    })
+    .nullish()
+    .transform((v) => v ?? undefined),
+  textColor: z
+    .enum(['default', 'accent', 'muted', 'danger', 'success'], {
+      error:
+        'لون الخط (textColor) يجب أن يكون default أو accent أو muted أو danger أو success',
     })
     .nullish()
     .transform((v) => v ?? undefined),
@@ -69,8 +99,9 @@ const ParagraphBlockSchema = z.object({
 const CalloutBlockSchema = z.object({
   type: z.literal('callout'),
   variant: z
-    .enum(['info', 'warning', 'takeaway'], {
-      error: 'نوع الصندوق (variant) يجب أن يكون info أو warning أو takeaway',
+    .enum(['info', 'warning', 'takeaway', 'example'], {
+      error:
+        'نوع الصندوق (variant) يجب أن يكون info أو warning أو takeaway أو example',
     })
     .nullish()
     .transform((v) => v ?? 'info'),
@@ -107,7 +138,7 @@ const ImageBlockSchema = z.object({
     .trim()
     .refine(
       (v) => /^https?:\/\/.+/i.test(v),
-      'رابط الصورة يجب أن يبدأ بـ http:// أو https://'
+      'رابط الصورة لازم يبدأ بـ http:// أو https://'
     ),
   alt: z
     .string()
@@ -135,6 +166,48 @@ const ListBlockSchema = z.object({
     .min(1, 'يجب أن تحتوي القائمة على عنصر واحد على الأقل'),
 });
 
+const TableBlockSchema = z.object({
+  type: z.literal('table'),
+  headers: z
+    .array(
+      z
+        .union([z.string(), z.number(), z.boolean()])
+        .transform((h) => String(h).trim()),
+      {
+        error: 'الجدول ناقصه مصفوفة الأعمدة (headers)',
+      }
+    )
+    .min(1, 'مصفوفة الأعمدة (headers) لازم تحتوي على عمود واحد على الأقل'),
+  rows: z
+    .array(
+      z.array(
+        z
+          .union([z.string(), z.number(), z.boolean(), z.null()])
+          .transform((cell) => (cell === null ? '' : String(cell))),
+        { error: 'كل صف في الجدول (rows) يجب أن يكون مصفوفة قيم' }
+      ),
+      { error: 'الجدول لازم يحتوي على مصفوفة الصفوف (rows)' }
+    )
+    .default([]),
+});
+
+const CodeBlockSchema = z.object({
+  type: z.literal('code'),
+  language: z
+    .string()
+    .trim()
+    .max(40)
+    .nullish()
+    .transform((v) => v || undefined),
+  code: z
+    .string({ error: 'محتوى الكود (code) مطلوب كنص' })
+    .min(1, 'محتوى الكود لا يمكن أن يكون فارغًا'),
+});
+
+const DividerBlockSchema = z.object({
+  type: z.literal('divider'),
+});
+
 export const ImportBlockSchema = z.discriminatedUnion(
   'type',
   [
@@ -142,32 +215,58 @@ export const ImportBlockSchema = z.discriminatedUnion(
     ParagraphBlockSchema,
     CalloutBlockSchema,
     QuoteBlockSchema,
-    ImageBlockSchema,
     ListBlockSchema,
+    TableBlockSchema,
+    CodeBlockSchema,
+    ImageBlockSchema,
+    DividerBlockSchema,
   ],
   {
-    error:
-      'نوع البلوك غير مدعوم — الأنواع المدعومة: heading, paragraph, callout, quote, image, bulletList, orderedList',
+    error: `نوع البلوك غير مدعوم — الأنواع المدعومة: ${SUPPORTED_IMPORT_BLOCK_TYPES.join(', ')}`,
   }
 );
 
-export const ImportAttachmentSchema = z.object({
-  kind: z.enum(['image_link', 'pdf_link', 'video_link']).default('image_link'),
-  title: z.string().trim().min(1, 'عنوان المرفق مطلوب').max(250),
-  url: z
-    .string()
-    .trim()
-    .refine(
-      (v) => /^https?:\/\/.+/i.test(v),
-      'رابط المرفق يجب أن يبدأ بـ http:// أو https://'
-    ),
-  caption: z
-    .string()
-    .trim()
-    .max(1500)
-    .nullish()
-    .transform((v) => v ?? ''),
-});
+export const ImportAttachmentSchema = z.preprocess(
+  (val) => {
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      const obj = val as Record<string, unknown>;
+      if (!obj.externalUrl && typeof obj.url === 'string') {
+        return { ...obj, externalUrl: obj.url };
+      }
+    }
+    return val;
+  },
+  z.object({
+    kind: z
+      .enum(['image_link', 'pdf_link', 'video_link'], {
+        error:
+          'نوع المرفق (kind) يجب أن يكون image_link أو pdf_link أو video_link',
+      })
+      .optional()
+      .default('image_link'),
+    title: z
+      .string({ error: 'عنوان المرفق (title) مطلوب' })
+      .trim()
+      .min(1, 'عنوان المرفق لا يمكن أن يكون فارغًا')
+      .max(250),
+    externalUrl: z
+      .string({
+        error:
+          'رابط المرفق (externalUrl) مطلوب ويجب أن يبدأ بـ http:// أو https://',
+      })
+      .trim()
+      .refine(
+        (v) => /^https?:\/\/.+/i.test(v),
+        'رابط المرفق (externalUrl) لازم يبدأ بـ http:// أو https://'
+      ),
+    caption: z
+      .string()
+      .trim()
+      .max(1500)
+      .nullish()
+      .transform((v) => v ?? ''),
+  })
+);
 
 export const ImportNoteSchema = z.object({
   quote: z.string().trim().max(2000).optional().default(''),
@@ -176,6 +275,13 @@ export const ImportNoteSchema = z.object({
     .trim()
     .min(1, 'نص الملاحظة لا يمكن أن يكون فارغًا')
     .max(4000, 'نص الملاحظة طويل جدًا'),
+  color: z
+    .enum(['yellow', 'green', 'blue', 'rose'], {
+      error:
+        'لون الملاحظة (color) يجب أن يكون yellow أو green أو blue أو rose',
+    })
+    .nullish()
+    .transform((v) => v ?? 'yellow'),
 });
 
 export const ResearchImportSchema = z.object({
@@ -206,6 +312,11 @@ export const ResearchImportSchema = z.object({
     .max(100, 'الحد الأقصى للمصادر هو 100 مصدر')
     .nullish()
     .transform((v) => v ?? []),
+  attachments: z
+    .array(ImportAttachmentSchema)
+    .max(100, 'الحد الأقصى للمرفقات هو 100 مرفق')
+    .nullish()
+    .transform((v) => v ?? []),
   blocks: z
     .array(ImportBlockSchema, {
       error: 'يجب تضمين مصفوفة blocks تحتوي على فقرات وعناصر التقرير',
@@ -216,21 +327,18 @@ export const ResearchImportSchema = z.object({
     .max(200)
     .nullish()
     .transform((v) => v ?? []),
-  attachments: z
-    .array(ImportAttachmentSchema)
-    .max(100)
-    .nullish()
-    .transform((v) => v ?? []),
 });
 
 export type ResearchImport = z.infer<typeof ResearchImportSchema>;
 export type ImportBlock = z.infer<typeof ImportBlockSchema>;
 export type ImportReferenceInput = z.infer<typeof ImportReferenceSchema>;
+export type ImportAttachmentInput = z.infer<typeof ImportAttachmentSchema>;
+export type ImportNoteInput = z.infer<typeof ImportNoteSchema>;
 
 /**
  * Extracts the outermost balanced `{ ... }` JSON object cleanly while ignoring text inside string literals.
  */
-function extractOutermostJsonObject(input: string): string | null {
+export function extractOutermostJsonObject(input: string): string | null {
   const start = input.indexOf('{');
   if (start === -1) return null;
 
@@ -273,16 +381,24 @@ function extractOutermostJsonObject(input: string): string | null {
 }
 
 /**
- * Normalizes accidental Markdown fences, conversational wrapper text, trailing commas, and smart quotes.
+ * Normalizes accidental Markdown fences and conversational wrapper text.
  */
-function cleanRawAiText(raw: string): string {
-  let cleaned = raw.replace(/^\uFEFF/, '').trim();
+export function cleanRawAiText(raw: string): {
+  candidate: string;
+  hadMarkdownFence: boolean;
+  hadConversationalWrapper: boolean;
+} {
+  const trimmed = raw.replace(/^\uFEFF/, '').trim();
+  let cleaned = trimmed;
+  let hadMarkdownFence = false;
+  let hadConversationalWrapper = false;
 
-  // Extract fenced ```json ... ``` content if present
   const fenceMatch = /```(?:json|JSON)?\s*\r?\n?([\s\S]*?)```/.exec(cleaned);
   if (fenceMatch && fenceMatch[1].trim().startsWith('{')) {
+    hadMarkdownFence = true;
     cleaned = fenceMatch[1].trim();
-  } else {
+  } else if (/^```(?:json|JSON)?/i.test(cleaned) || /```\s*$/.test(cleaned)) {
+    hadMarkdownFence = true;
     cleaned = cleaned
       .replace(/^```(?:json|JSON)?\s*/i, '')
       .replace(/\s*```\s*$/, '')
@@ -290,28 +406,54 @@ function cleanRawAiText(raw: string): string {
   }
 
   const extracted = extractOutermostJsonObject(cleaned);
-  return extracted ?? cleaned;
+  if (extracted && extracted.length < cleaned.length) {
+    hadConversationalWrapper = true;
+    cleaned = extracted;
+  }
+
+  return {
+    candidate: cleaned,
+    hadMarkdownFence,
+    hadConversationalWrapper,
+  };
 }
 
-function normalizeSmartQuotesAndCommas(jsonText: string): string {
+export function normalizeSmartQuotesAndCommas(jsonText: string): string {
   return jsonText
     .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/,\s*([}\]])/g, '$1');
 }
 
-function formatZodIssuePath(path: PropertyKey[]): string {
+export function formatZodIssuePath(path: PropertyKey[]): string {
   if (path.length === 0) {
     return 'جذر البيانات';
   }
 
   const root = String(path[0]);
-  if ((root === 'blocks' || root === 'references' || root === 'notes' || root === 'tags') && typeof path[1] === 'number') {
+  if (
+    (root === 'blocks' ||
+      root === 'references' ||
+      root === 'attachments' ||
+      root === 'notes' ||
+      root === 'tags') &&
+    typeof path[1] === 'number'
+  ) {
     const itemNum = path[1] + 1;
     const field = path.slice(2).map(String).join('.');
+    const sectionAr =
+      root === 'blocks'
+        ? 'الفقرات/العناصر'
+        : root === 'references'
+        ? 'المصادر'
+        : root === 'attachments'
+        ? 'المرفقات'
+        : root === 'notes'
+        ? 'الملاحظات'
+        : 'الوسوم';
     return field
-      ? `العنصر رقم ${itemNum} في ${root} (${field})`
-      : `العنصر رقم ${itemNum} في ${root}`;
+      ? `${root}[${path[1]}].${field} (عنصر ${sectionAr} رقم ${itemNum})`
+      : `${root}[${path[1]}] (عنصر ${sectionAr} رقم ${itemNum})`;
   }
 
   return path.map(String).join('.');
@@ -327,8 +469,7 @@ export function formatImportZodError(error: z.ZodError): string {
   let detail = issue.message;
 
   if (issue.code === 'invalid_union') {
-    detail =
-      'نوع البلوك أو بنيته غير صالحة — الأنواع المدعومة: heading, paragraph, callout, quote, bulletList, orderedList.';
+    detail = `نوع البلوك أو بنيته غير صالحة — الأنواع المدعومة: ${SUPPORTED_IMPORT_BLOCK_TYPES.join(', ')}.`;
   }
 
   return `${location}: ${detail}`;
@@ -347,7 +488,7 @@ export function parseAiJsonInput(raw: string): ParseImportResult {
     return { ok: false, error: 'يرجى لصق كود JSON أولًا.' };
   }
 
-  const candidate = cleanRawAiText(trimmed);
+  const { candidate } = cleanRawAiText(trimmed);
   let parsedJson: unknown;
 
   try {

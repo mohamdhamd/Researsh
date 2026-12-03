@@ -295,6 +295,58 @@ a {
   background-color: rgba(20, 184, 166, 0.1);
 }
 
+.research-prose [data-callout][data-tone="example"] {
+  border-color: #ddd6fe;
+  border-inline-start-color: #7c3aed;
+  background-color: #f5f3ff;
+}
+
+.dark .research-prose [data-callout][data-tone="example"] {
+  border-color: rgba(139, 92, 246, 0.35);
+  border-inline-start-color: #a78bfa;
+  background-color: rgba(139, 92, 246, 0.12);
+}
+
+/* Research Tables (360px mobile-safe horizontal scroll wrapper + crisp RTL borders) */
+.research-prose .tableWrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface);
+}
+
+.research-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  margin: 0;
+}
+
+.research-prose th,
+.research-prose td {
+  border: 1px solid var(--border-subtle);
+  padding: 0.55rem 0.75rem;
+  text-align: start;
+  vertical-align: top;
+  min-width: 88px;
+}
+
+.research-prose th {
+  background-color: var(--surface-subtle);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.research-prose tr:nth-child(even) td {
+  background-color: rgba(15, 118, 110, 0.025);
+}
+
+.dark .research-prose tr:nth-child(even) td {
+  background-color: rgba(255, 255, 255, 0.025);
+}
+
 /* TipTap Empty Editor Placeholder */
 .research-prose p.is-editor-empty:first-child::before {
   color: #9ca3af;

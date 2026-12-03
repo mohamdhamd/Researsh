@@ -17,6 +17,7 @@ import {
   Palette,
   Quote,
   Redo2,
+  Table2,
   Underline as UnderlineIcon,
   Undo2,
 } from 'lucide-react';
@@ -231,6 +232,25 @@ export function EditorToolbar({ editor, onInsertImage }: EditorToolbarProps) {
         >
           <MessageSquareQuote className="h-4 w-4" />
           <span className="hidden sm:inline text-xs">صندوق</span>
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() =>
+            editor
+              .chain()
+              .focus()
+              .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+              .run()
+          }
+          aria-label="إدراج جدول"
+          title="إدراج جدول 3×3"
+          className={`${btnBase} px-2.5 gap-1.5 ${
+            editor.isActive('table') ? active : inactive
+          }`}
+        >
+          <Table2 className="h-4 w-4" />
+          <span className="hidden sm:inline text-xs">جدول</span>
         </button>
 
         {onInsertImage && (

@@ -8,6 +8,7 @@ import {
   Layers,
   LogOut,
   PlusCircle,
+  Sparkles,
   User,
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
@@ -60,6 +61,19 @@ export function DesktopSidebar() {
         >
           <PlusCircle className="h-4 w-4 shrink-0" />
           <span>إنشاء تقرير جديد</span>
+        </Link>
+
+        <Link
+          href="/?ai=1"
+          onClick={() => {
+            if (typeof window !== 'undefined' && pathname === '/') {
+              window.dispatchEvent(new CustomEvent('open-ai-report-studio'));
+            }
+          }}
+          className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#0F766E]/10 dark:text-[#14B8A6] dark:hover:bg-[#14B8A6]/15"
+        >
+          <Sparkles className="h-4 w-4 shrink-0" />
+          <span>إنشاء بالـ AI</span>
         </Link>
 
         <Link

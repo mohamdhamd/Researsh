@@ -10,19 +10,19 @@ import {
   CheckCircle2,
   Edit3,
   FileDown,
-  FileJson,
   Highlighter,
   ListTree,
   Loader2,
   Paperclip,
   Save,
   SlidersHorizontal,
+  Sparkles,
   StickyNote,
   Trash2,
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
-import { ImportJsonModal } from '@/components/ImportJsonModal';
+import { AiReportStudioModal } from '@/components/ai/AiReportStudioModal';
 import { AddAttachmentSheet } from '@/components/attachments/AddAttachmentSheet';
 import { AttachmentsDrawerContent } from '@/components/attachments/AttachmentsDrawerContent';
 import { EditorToolbar } from '@/components/editor/EditorToolbar';
@@ -1190,8 +1190,8 @@ export function ResearchEditorWorkspace({
             onClick={() => setAppendImportOpen(true)}
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/10 px-3.5 text-xs sm:text-sm font-semibold text-[#0F766E] hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
           >
-            <FileJson className="h-4 w-4 shrink-0" />
-            <span>إضافة فقرات من JSON</span>
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>إضافة أجزاء بالـ AI</span>
           </button>
         </div>
       </section>
@@ -1449,8 +1449,8 @@ export function ResearchEditorWorkspace({
         }}
       />
 
-      {/* Append JSON Import Modal */}
-      <ImportJsonModal
+      {/* Append AI Report Studio Modal */}
+      <AiReportStudioModal
         open={appendImportOpen}
         mode="append"
         folders={folders}

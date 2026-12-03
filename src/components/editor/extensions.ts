@@ -4,6 +4,10 @@ import { Highlight } from '@tiptap/extension-highlight';
 import Image from '@tiptap/extension-image';
 import { Link } from '@tiptap/extension-link';
 import { Placeholder } from '@tiptap/extension-placeholder';
+import { Table } from '@tiptap/extension-table';
+import { TableCell } from '@tiptap/extension-table-cell';
+import { TableHeader } from '@tiptap/extension-table-header';
+import { TableRow } from '@tiptap/extension-table-row';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { Underline } from '@tiptap/extension-underline';
 import { ReactNodeViewRenderer } from '@tiptap/react';
@@ -169,5 +173,15 @@ export function createResearchEditorExtensions() {
         'ابدأ كتابة محتوى التقرير البحثي هنا... يدعم العربية والإنجليزية تلقائيًا.',
     }),
     CalloutExtension,
+    Table.configure({
+      resizable: false,
+      renderWrapper: true,
+      HTMLAttributes: {
+        dir: 'auto',
+      },
+    }),
+    TableRow,
+    TableHeader,
+    TableCell,
   ];
 }

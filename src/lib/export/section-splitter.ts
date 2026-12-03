@@ -17,7 +17,14 @@ function collectPlainText(node: TipTapNode): string {
 }
 
 function isMeaningfullyNonEmptyNode(node: TipTapNode): boolean {
-  if (node.type === 'image' || node.type === 'horizontalRule') return true;
+  if (
+    node.type === 'image' ||
+    node.type === 'horizontalRule' ||
+    node.type === 'table' ||
+    node.type === 'codeBlock'
+  ) {
+    return true;
+  }
   if (node.type === 'callout' || node.type === 'blockquote') return true;
   if (node.type === 'bulletList' || node.type === 'orderedList') return true;
   return collectPlainText(node).trim().length > 0;

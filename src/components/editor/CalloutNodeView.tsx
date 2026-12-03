@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { AlertTriangle, Info, Lightbulb, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, Info, Lightbulb, Trash2 } from 'lucide-react';
 import { CALLOUT_TONE_META, type CalloutTone } from '@/lib/report-constants';
 
 const TONE_CLASSES: Record<
@@ -27,9 +27,15 @@ const TONE_CLASSES: Record<
     badge: 'text-teal-900 dark:text-teal-200',
     icon: Lightbulb,
   },
+  example: {
+    wrapper:
+      'border-[#DDD6FE] border-s-[#7C3AED] bg-[#F5F3FF] dark:border-violet-800/60 dark:border-s-violet-400 dark:bg-violet-950/35',
+    badge: 'text-violet-900 dark:text-violet-200',
+    icon: BookOpen,
+  },
 };
 
-const TONE_ORDER: CalloutTone[] = ['info', 'warning', 'key'];
+const TONE_ORDER: CalloutTone[] = ['info', 'warning', 'key', 'example'];
 
 export function CalloutNodeView({
   node,
@@ -39,7 +45,9 @@ export function CalloutNodeView({
 }: NodeViewProps) {
   const rawTone = String(node.attrs.tone ?? 'info');
   const tone: CalloutTone =
-    rawTone === 'warning' || rawTone === 'key' ? rawTone : 'info';
+    rawTone === 'warning' || rawTone === 'key' || rawTone === 'example'
+      ? rawTone
+      : 'info';
   const style = TONE_CLASSES[tone];
   const Icon = style.icon;
   const isEditable = editor.isEditable;

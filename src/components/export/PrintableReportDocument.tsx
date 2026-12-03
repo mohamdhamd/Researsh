@@ -180,7 +180,9 @@ function renderBlockNode(
     case 'callout': {
       const rawTone = String(node.attrs?.tone ?? 'info');
       const tone: CalloutTone =
-        rawTone === 'warning' || rawTone === 'key' ? rawTone : 'info';
+        rawTone === 'warning' || rawTone === 'key' || rawTone === 'example'
+          ? rawTone
+          : 'info';
       return (
         <div
           key={key}
@@ -197,6 +199,8 @@ function renderBlockNode(
                   ? '#92400E'
                   : tone === 'key'
                   ? '#115E59'
+                  : tone === 'example'
+                  ? '#5B21B6'
                   : '#075985',
             }}
           >
@@ -215,6 +219,34 @@ function renderBlockNode(
         </div>
       );
     }
+
+    case 'table':
+      return (
+        <table key={key} dir="auto">
+          <tbody>
+            {node.content?.map((row, rIdx) => (
+              <tr key={`${key}-row-${rIdx}`}>
+                {row.content?.map((cell, cIdx) => {
+                  const isHeader = cell.type === 'tableHeader';
+                  const Tag = isHeader ? 'th' : 'td';
+                  return (
+                    <Tag key={`${key}-c-${rIdx}-${cIdx}`} dir="auto">
+                      {cell.content?.map((inner, iIdx) =>
+                        renderBlockNode(
+                          inner,
+                          `${key}-c-${rIdx}-${cIdx}-${iIdx}`,
+                          includeImages,
+                          resolvedMediaUrls
+                        )
+                      )}
+                    </Tag>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
 
     case 'bulletList':
       return (

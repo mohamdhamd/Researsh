@@ -7,19 +7,19 @@ import {
   AlertTriangle,
   Bookmark,
   ExternalLink,
-  FileJson,
   FileText,
   FolderOpen,
   Loader2,
   Plus,
   Search,
   SlidersHorizontal,
+  Sparkles,
   StickyNote,
   Trash2,
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
-import { ImportJsonModal } from '@/components/ImportJsonModal';
+import { AiReportStudioModal } from '@/components/ai/AiReportStudioModal';
 import type { ConvertedReportPayload } from '@/lib/import-to-tiptap';
 import {
   createReportLocalFirst,
@@ -76,6 +76,27 @@ export function DashboardClient({
   useEffect(() => {
     setStatusFilter(initialStatus);
   }, [initialStatus]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('ai') === '1') {
+      setImportModalOpen(true);
+      params.delete('ai');
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        nextSearch ? `${window.location.pathname}?${nextSearch}` : window.location.pathname
+      );
+    }
+
+    const onOpenStudio = () => setImportModalOpen(true);
+    window.addEventListener('open-ai-report-studio', onOpenStudio);
+    return () => {
+      window.removeEventListener('open-ai-report-studio', onOpenStudio);
+    };
+  }, []);
 
   const folderMap = useMemo(() => {
     const map = new Map<string, FolderItem>();
@@ -221,8 +242,8 @@ export function DashboardClient({
             onClick={() => setImportModalOpen(true)}
             className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/10 px-4 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
           >
-            <FileJson className="h-4 w-4 shrink-0" />
-            <span>استيراد من AI / JSON</span>
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>إنشاء بالـ AI</span>
           </button>
           <Link
             href="/reports/new"
@@ -390,6 +411,14 @@ export function DashboardClient({
                 عرض كل التقارير
               </button>
             ) : null}
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/10 px-4 text-sm font-semibold text-[#0F766E] hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>إنشاء بالـ AI</span>
+            </button>
             <Link
               href="/reports/new"
               className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white hover:bg-[#0D9488] dark:bg-[#14B8A6] dark:text-[#0B0D11]"
@@ -587,8 +616,8 @@ export function DashboardClient({
         </div>
       </BottomSheet>
 
-      {/* AI-to-JSON Smart Importer Modal */}
-      <ImportJsonModal
+      {/* Upgraded AI Report Studio Modal */}
+      <AiReportStudioModal
         open={importModalOpen}
         mode="create"
         folders={folders}

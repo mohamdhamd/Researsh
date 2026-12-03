@@ -3,8 +3,16 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowRight, FilePlus2, Loader2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  FilePlus2,
+  Loader2,
+  Sparkles,
+} from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
+import { AiReportStudioModal } from '@/components/ai/AiReportStudioModal';
+import type { ConvertedReportPayload } from '@/lib/import-to-tiptap';
 import {
   createReportLocalFirst,
   hydrateWorkspaceIntoDexie,
@@ -38,6 +46,45 @@ export function NewReportClient({
   const [plainText, setPlainText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [aiStudioOpen, setAiStudioOpen] = useState(false);
+
+  async function handleAiCreate(
+    payload: ConvertedReportPayload & { folderId: string | null }
+  ): Promise<boolean> {
+    if (!user?.id) {
+      showToast('يرجى تسجيل الدخول أولًا.', 'error');
+      return false;
+    }
+
+    try {
+      const created = await createReportLocalFirst({
+        userId: user.id,
+        title: payload.title,
+        summary: payload.summary,
+        tags: payload.tags,
+        status: payload.status,
+        folderId: payload.folderId,
+        contentJson: payload.contentJson,
+        plainText: payload.plainText,
+        references: payload.references,
+        notes: payload.notes,
+        attachments: payload.attachments,
+      });
+
+      setAiStudioOpen(false);
+      showToast(
+        isOnline
+          ? 'تم إنشاء التقرير بالـ AI وجارٍ المزامنة.'
+          : 'تم حفظ التقرير أوفلاين — سيُرفع عند عودة الاتصال.',
+        'success'
+      );
+      router.push(`/reports/${encodeURIComponent(created.clientId)}`);
+      return true;
+    } catch {
+      showToast('تعذر حفظ التقرير محليًا.', 'error');
+      return false;
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -89,7 +136,7 @@ export function NewReportClient({
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/"
           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-[#4B5563] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]"
@@ -97,6 +144,15 @@ export function NewReportClient({
           <ArrowRight className="h-4 w-4 ltr:rotate-180" />
           <span>العودة إلى المكتبة</span>
         </Link>
+
+        <button
+          type="button"
+          onClick={() => setAiStudioOpen(true)}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/10 px-4 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
+        >
+          <Sparkles className="h-4 w-4 shrink-0" />
+          <span>إنشاء بالـ AI</span>
+        </button>
       </div>
 
       <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-7 shadow-sm dark:border-[#262B38] dark:bg-[#12151C]">
@@ -240,6 +296,14 @@ export function NewReportClient({
           </div>
         </form>
       </div>
+
+      <AiReportStudioModal
+        open={aiStudioOpen}
+        mode="create"
+        folders={folders}
+        onClose={() => setAiStudioOpen(false)}
+        onConfirmCreate={handleAiCreate}
+      />
     </div>
   );
 }

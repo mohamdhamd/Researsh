@@ -121,6 +121,12 @@
   background-color: #f0fdfa;
 }
 
+.research-print-doc .callout-box.callout-example {
+  border-color: #ddd6fe;
+  border-inline-start-color: #7c3aed;
+  background-color: #f5f3ff;
+}
+
 .research-print-doc mark {
   color: #111827;
   padding: 1pt 3pt;
