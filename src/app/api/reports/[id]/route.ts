@@ -65,6 +65,21 @@ export async function PATCH(
     }
     if (parsed.data.title !== undefined) updates.title = parsed.data.title;
     if (parsed.data.summary !== undefined) updates.summary = parsed.data.summary;
+    if (parsed.data.structuredSummary !== undefined) {
+      if (parsed.data.structuredSummary === null) {
+        updates.structuredSummary = null;
+      } else {
+        updates.structuredSummary = {
+          ...parsed.data.structuredSummary,
+          updatedAt: parsed.data.structuredSummary.updatedAt
+            ? new Date(parsed.data.structuredSummary.updatedAt)
+            : new Date(),
+        };
+        if (parsed.data.summary === undefined) {
+          updates.summary = parsed.data.structuredSummary.tldr;
+        }
+      }
+    }
     if (parsed.data.tags !== undefined) {
       updates.tags = Array.from(
         new Set(parsed.data.tags.map((t) => t.trim()).filter(Boolean))
@@ -98,6 +113,25 @@ export async function PATCH(
         ...att,
         createdAt: att.createdAt ? new Date(att.createdAt) : now,
       }));
+    }
+    if (parsed.data.recallCards !== undefined) {
+      updates.recallCards = parsed.data.recallCards.map((card) => ({
+        ...card,
+        lastReviewedAt: card.lastReviewedAt ? new Date(card.lastReviewedAt) : null,
+      }));
+    }
+    if (parsed.data.lastReviewedAt !== undefined) {
+      updates.lastReviewedAt = parsed.data.lastReviewedAt
+        ? new Date(parsed.data.lastReviewedAt)
+        : null;
+    }
+    if (parsed.data.personalDecision !== undefined) {
+      updates.personalDecision = parsed.data.personalDecision;
+    }
+    if (parsed.data.relatedReportIds !== undefined) {
+      updates.relatedReportIds = Array.from(
+        new Set(parsed.data.relatedReportIds.map((rid) => rid.trim()).filter(Boolean))
+      );
     }
     if (parsed.data.isDeleted !== undefined) {
       updates.isDeleted = parsed.data.isDeleted;

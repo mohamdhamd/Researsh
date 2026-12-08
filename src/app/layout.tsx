@@ -1,6 +1,9 @@
 import React, { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
-import { IBM_Plex_Sans_Arabic } from 'next/font/google';
+import '@fontsource/ibm-plex-sans-arabic/400.css';
+import '@fontsource/ibm-plex-sans-arabic/500.css';
+import '@fontsource/ibm-plex-sans-arabic/600.css';
+import '@fontsource/ibm-plex-sans-arabic/700.css';
 import { AppProviders } from '@/components/AppProviders';
 import { DesktopSidebar } from '@/components/DesktopSidebar';
 import { HeaderBar } from '@/components/HeaderBar';
@@ -9,13 +12,6 @@ import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { getSessionUser } from '@/lib/auth';
 import './globals.css';
 import '@/styles/print.css';
-
-const ibmPlexArabic = IBM_Plex_Sans_Arabic({
-  subsets: ['arabic', 'latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-ibm-arabic',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   title: 'مفكرة الأبحاث | تنظيم التقارير والمراجع',
@@ -59,7 +55,6 @@ export default async function RootLayout({
       lang="ar"
       dir="rtl"
       suppressHydrationWarning
-      className={ibmPlexArabic.variable}
     >
       <body className="font-sans tracking-normal antialiased min-h-[100dvh] bg-[#F8F9FA] text-[#111827] dark:bg-[#0B0D11] dark:text-[#F3F4F6] overflow-x-clip">
         <AppProviders initialUser={initialUser}>

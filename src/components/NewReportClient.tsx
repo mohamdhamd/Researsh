@@ -61,6 +61,7 @@ export function NewReportClient({
         userId: user.id,
         title: payload.title,
         summary: payload.summary,
+        structuredSummary: payload.structuredSummary ?? null,
         tags: payload.tags,
         status: payload.status,
         folderId: payload.folderId,
@@ -69,6 +70,8 @@ export function NewReportClient({
         references: payload.references,
         notes: payload.notes,
         attachments: payload.attachments,
+        recallCards: payload.recallCards,
+        personalDecision: payload.personalDecision ?? '',
       });
 
       setAiStudioOpen(false);

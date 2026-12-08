@@ -1,9 +1,10 @@
-const SHELL_CACHE = 'research-shell-v2';
-const STATIC_CACHE = 'research-static-v2';
+const SHELL_CACHE = 'research-shell-v4';
+const STATIC_CACHE = 'research-static-v4';
 
 const APP_SHELL_URLS = [
   '/',
   '/folders',
+  '/inbox',
   '/reports/new',
   '/reports/offline',
   '/account',

@@ -1,19 +1,25 @@
 import mongoose from 'mongoose';
 import { connectToDatabase, isDatabaseConfigured } from '@/lib/mongodb';
-import { serializeFolder, serializeReport } from '@/lib/serializers';
+import {
+  serializeFolder,
+  serializeInboxItem,
+  serializeReport,
+} from '@/lib/serializers';
 import { FolderModel } from '@/models/Folder';
+import { InboxItemModel } from '@/models/InboxItem';
 import { ReportModel } from '@/models/Report';
-import type { FolderItem, ReportItem } from '@/types';
+import type { FolderItem, InboxItem, ReportItem } from '@/types';
 
 export interface WorkspaceSnapshot {
   folders: FolderItem[];
   reports: ReportItem[];
+  inboxItems: InboxItem[];
   dbConfigured: boolean;
   dbError: string | null;
 }
 
 /**
- * Loads non-deleted folders and reports scoped to the authenticated user.
+ * Loads non-deleted folders, reports, and inbox items scoped to the authenticated user.
  */
 export async function loadUserWorkspace(
   userId: string
@@ -22,6 +28,7 @@ export async function loadUserWorkspace(
     return {
       folders: [],
       reports: [],
+      inboxItems: [],
       dbConfigured: false,
       dbError: 'متغير البيئة MONGODB_URI غير مضبوط بعد.',
     };
@@ -31,6 +38,7 @@ export async function loadUserWorkspace(
     return {
       folders: [],
       reports: [],
+      inboxItems: [],
       dbConfigured: true,
       dbError: 'معرف الحساب غير صالح.',
     };
@@ -39,11 +47,14 @@ export async function loadUserWorkspace(
   try {
     await connectToDatabase();
     const userObjectId = new mongoose.Types.ObjectId(userId);
-    const [folderDocs, reportDocs] = await Promise.all([
+    const [folderDocs, reportDocs, inboxDocs] = await Promise.all([
       FolderModel.find({ userId: userObjectId, isDeleted: false })
         .sort({ createdAt: 1 })
         .lean(),
       ReportModel.find({ userId: userObjectId, isDeleted: false })
+        .sort({ updatedAt: -1 })
+        .lean(),
+      InboxItemModel.find({ userId: userObjectId, isDeleted: false })
         .sort({ updatedAt: -1 })
         .lean(),
     ]);
@@ -51,6 +62,7 @@ export async function loadUserWorkspace(
     return {
       folders: folderDocs.map((doc) => serializeFolder(doc)),
       reports: reportDocs.map((doc) => serializeReport(doc)),
+      inboxItems: inboxDocs.map((doc) => serializeInboxItem(doc)),
       dbConfigured: true,
       dbError: null,
     };
@@ -59,6 +71,7 @@ export async function loadUserWorkspace(
     return {
       folders: [],
       reports: [],
+      inboxItems: [],
       dbConfigured: true,
       dbError: 'تعذر الاتصال بقاعدة البيانات حاليًا. حاول التحديث لاحقًا.',
     };

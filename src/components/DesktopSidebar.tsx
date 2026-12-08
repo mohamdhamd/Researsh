@@ -5,11 +5,13 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import {
   FileText,
   FolderOpen,
+  Inbox,
   Layers,
   LogOut,
   PlusCircle,
   Sparkles,
   User,
+  Zap,
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 
@@ -23,7 +25,8 @@ const STATUS_ITEMS = [
 export function DesktopSidebar() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { user, logout, sidebarFolders } = useAppContext();
+  const { user, logout, sidebarFolders, openQuickCapture, openInboxCount } =
+    useAppContext();
 
   if (!user) {
     return null;
@@ -87,6 +90,34 @@ export function DesktopSidebar() {
           <FolderOpen className="h-4 w-4 shrink-0" />
           <span>إدارة المجلدات</span>
         </Link>
+
+        <Link
+          href="/inbox"
+          className={`flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 text-sm font-medium transition-colors ${
+            pathname === '/inbox'
+              ? 'bg-[#0F766E]/10 text-[#0F766E] dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]'
+              : 'text-[#374151] hover:bg-[#F3F4F6] dark:text-[#D1D5DB] dark:hover:bg-[#1A1E28]'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <Inbox className="h-4 w-4 shrink-0" />
+            <span>صندوق الوارد</span>
+          </span>
+          {openInboxCount > 0 && (
+            <span className="rounded-full bg-[#0F766E] px-2 py-0.5 text-xs font-bold tabular-nums text-white dark:bg-[#14B8A6] dark:text-[#0B0D11]">
+              {openInboxCount}
+            </span>
+          )}
+        </Link>
+
+        <button
+          type="button"
+          onClick={openQuickCapture}
+          className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-dashed border-[#0F766E]/40 bg-[#F0FDFA]/60 px-3 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#0F766E]/10 dark:border-[#14B8A6]/40 dark:bg-[#0F766E]/10 dark:text-[#14B8A6]"
+        >
+          <Zap className="h-4 w-4 shrink-0" />
+          <span>التقاط سريع</span>
+        </button>
       </nav>
 
       {/* Status Filter Quick Links */}

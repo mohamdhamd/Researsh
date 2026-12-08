@@ -483,21 +483,96 @@ export function PrintableReportContent({
             {report.title}
           </h1>
 
-          {report.summary && (
+          {report.structuredSummary ? (
             <div
               dir="auto"
               style={{
-                marginTop: '6pt',
-                padding: '8pt 10pt',
-                backgroundColor: '#F8FAFC',
-                border: '1pt solid #E2E8F0',
-                borderRadius: '6pt',
-                fontSize: '9.75pt',
-                color: '#334155',
+                marginTop: '8pt',
+                padding: '9pt 11pt',
+                backgroundColor: '#F0FDFA',
+                border: '1pt solid #99F6E4',
+                borderRadius: '7pt',
+                fontSize: '9.5pt',
+                color: '#1E293B',
+                breakInside: 'avoid',
               }}
             >
-              {report.summary}
+              <div
+                style={{
+                  fontWeight: 700,
+                  color: '#0F766E',
+                  marginBottom: '4pt',
+                  fontSize: '10pt',
+                }}
+              >
+                ملخص التقرير — الزتونة:
+              </div>
+              <p style={{ margin: '0 0 6pt', lineHeight: 1.65 }}>
+                {report.structuredSummary.tldr}
+              </p>
+
+              {report.structuredSummary.keyPoints.length > 0 && (
+                <ul
+                  style={{
+                    margin: '4pt 0 6pt',
+                    paddingInlineStart: '15pt',
+                    lineHeight: 1.6,
+                  }}
+                >
+                  {report.structuredSummary.keyPoints.map((pt, idx) => (
+                    <li key={`ps-${idx}`}>{pt}</li>
+                  ))}
+                </ul>
+              )}
+
+              {report.structuredSummary.keyTerms &&
+                report.structuredSummary.keyTerms.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: '5pt',
+                      paddingTop: '5pt',
+                      borderTop: '0.75pt solid #CCFBF1',
+                      fontSize: '8.75pt',
+                    }}
+                  >
+                    <strong>مصطلحات وأرقام مهمة: </strong>
+                    {report.structuredSummary.keyTerms
+                      .map((t) => `${t.term} (${t.meaning})`)
+                      .join(' • ')}
+                  </div>
+                )}
+
+              {report.structuredSummary.actionableTakeaway?.trim() && (
+                <div
+                  style={{
+                    marginTop: '5pt',
+                    paddingTop: '5pt',
+                    borderTop: '0.75pt solid #CCFBF1',
+                    fontSize: '9pt',
+                  }}
+                >
+                  <strong>الخلاصة العملية: </strong>
+                  {report.structuredSummary.actionableTakeaway}
+                </div>
+              )}
             </div>
+          ) : (
+            report.summary && (
+              <div
+                dir="auto"
+                style={{
+                  marginTop: '6pt',
+                  padding: '8pt 10pt',
+                  backgroundColor: '#F8FAFC',
+                  border: '1pt solid #E2E8F0',
+                  borderRadius: '6pt',
+                  fontSize: '9.75pt',
+                  color: '#334155',
+                }}
+              >
+                {report.summary}
+              </div>
+            )
           )}
 
           {report.tags.length > 0 && (
@@ -728,6 +803,43 @@ export function PrintableReportContent({
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* 5b. Personal Practical Decision Box */}
+      {Boolean(report.personalDecision?.trim()) && (
+        <section
+          className="callout-box"
+          style={{
+            marginTop: '18pt',
+            border: '1.2pt solid #0F766E',
+            borderRadius: '8pt',
+            padding: '10pt 12pt',
+            backgroundColor: '#F0FDFA',
+          }}
+        >
+          <h2
+            style={{
+              marginTop: 0,
+              marginBottom: '6pt',
+              fontSize: '12pt',
+              color: '#0F766E',
+            }}
+          >
+            الخلاصة العملية والقرار
+          </h2>
+          <p
+            dir="auto"
+            style={{
+              margin: 0,
+              fontSize: '10pt',
+              lineHeight: 1.7,
+              whiteSpace: 'pre-wrap',
+              color: '#111827',
+            }}
+          >
+            {report.personalDecision}
+          </p>
         </section>
       )}
 

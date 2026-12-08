@@ -16,6 +16,7 @@ import {
   Palette,
   Sparkles,
   StickyNote,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -40,6 +41,7 @@ interface MobileSelectionDockProps {
   onAttachRef: (snap: SelectionSnapshot) => void;
   onQuickHighlight: (snap: SelectionSnapshot, color: string | null) => void;
   onExportSelectionPdf?: (snap: SelectionSnapshot) => void;
+  onListenSelection?: (snap: SelectionSnapshot) => void;
 }
 
 export function MobileSelectionDock({
@@ -53,6 +55,7 @@ export function MobileSelectionDock({
   onAttachRef,
   onQuickHighlight,
   onExportSelectionPdf,
+  onListenSelection,
 }: MobileSelectionDockProps) {
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [showTextColors, setShowTextColors] = useState(false);
@@ -148,6 +151,18 @@ export function MobileSelectionDock({
             <Link2 className="h-4 w-4 shrink-0 text-[#0F766E] dark:text-[#14B8A6]" />
             <span className="whitespace-nowrap">ربط بمصدر</span>
           </button>
+
+          {onListenSelection && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => onListenSelection(selection)}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/10 px-3 text-xs sm:text-sm font-semibold text-[#0F766E] hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/30 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
+            >
+              <Volume2 className="h-4 w-4 shrink-0" />
+              <span className="whitespace-nowrap">استماع</span>
+            </button>
+          )}
 
           {onExportSelectionPdf && (
             <button

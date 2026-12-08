@@ -1,7 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { BookOpenCheck, LogIn, Moon, Plus, RefreshCw, Sun, User } from 'lucide-react';
+import {
+  BookOpenCheck,
+  LogIn,
+  Moon,
+  Plus,
+  RefreshCw,
+  Sun,
+  User,
+  Zap,
+} from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 
 function formatSyncTime(iso: string | null): string {
@@ -24,6 +33,7 @@ export function HeaderBar() {
     pendingCount,
     lastSyncedAt,
     syncNow,
+    openQuickCapture,
   } = useAppContext();
 
   const lastTimeLabel = formatSyncTime(lastSyncedAt);
@@ -98,6 +108,17 @@ export function HeaderBar() {
                 )}
               </div>
 
+              <button
+                type="button"
+                onClick={openQuickCapture}
+                aria-label="التقاط سريع"
+                title="التقاط فكرة أو رابط خلال 5 ثوانٍ"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-[#0F766E]/35 bg-[#F0FDFA] px-2.5 sm:px-3 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#0F766E]/10 dark:border-[#14B8A6]/35 dark:bg-[#0F766E]/15 dark:text-[#14B8A6]"
+              >
+                <Zap className="h-4 w-4 shrink-0" />
+                <span className="hidden md:inline whitespace-nowrap">التقاط سريع</span>
+              </button>
+
               <Link
                 href="/reports/new"
                 className="hidden sm:inline-flex items-center gap-1.5 min-h-11 rounded-xl bg-[#0F766E] px-3.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#0D9488] dark:bg-[#14B8A6] dark:text-[#0B0D11] dark:hover:bg-[#2DD4BF]"
@@ -147,7 +168,11 @@ export function HeaderBar() {
             <Link
               href="/account"
               className="hidden sm:inline-flex items-center gap-2 min-h-11 min-w-11 rounded-xl border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#111827] transition-colors hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:hover:bg-[#222836]"
-              title={user.email}
+              title={
+                user.username
+                  ? `@${user.username}`
+                  : user.email || user.name
+              }
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0F766E]/10 text-xs font-bold text-[#0F766E] dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]">
                 {user.name.slice(0, 1) || <User className="h-3.5 w-3.5" />}

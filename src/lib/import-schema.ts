@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { StructuredSummaryRecordSchema } from '@/lib/validators';
 
 export type ImportHighlightName = 'yellow' | 'green' | 'blue' | 'rose';
 export type ImportTextColorName =
@@ -284,6 +285,19 @@ export const ImportNoteSchema = z.object({
     .transform((v) => v ?? 'yellow'),
 });
 
+export const ImportRecallCardSchema = z.object({
+  question: z
+    .string({ error: 'سؤال بطاقة المراجعة (question) مطلوب' })
+    .trim()
+    .min(2, 'سؤال البطاقة يجب ألا يقل عن حرفين')
+    .max(600, 'سؤال البطاقة طويل جدًا'),
+  answer: z
+    .string({ error: 'إجابة بطاقة المراجعة (answer) مطلوبة' })
+    .trim()
+    .min(1, 'إجابة البطاقة مطلوبة')
+    .max(2000, 'إجابة البطاقة طويلة جدًا'),
+});
+
 export const ResearchImportSchema = z.object({
   title: z
     .string({ error: 'عنوان التقرير (title) مطلوب كنص' })
@@ -327,6 +341,18 @@ export const ResearchImportSchema = z.object({
     .max(200)
     .nullish()
     .transform((v) => v ?? []),
+  recallCards: z
+    .array(ImportRecallCardSchema)
+    .max(40, 'الحد الأقصى لبطاقات المراجعة هو 40 بطاقة')
+    .nullish()
+    .transform((v) => v ?? []),
+  personalDecision: z
+    .string()
+    .trim()
+    .max(5000)
+    .nullish()
+    .transform((v) => v ?? ''),
+  structuredSummary: StructuredSummaryRecordSchema.optional(),
 });
 
 export type ResearchImport = z.infer<typeof ResearchImportSchema>;
@@ -334,6 +360,7 @@ export type ImportBlock = z.infer<typeof ImportBlockSchema>;
 export type ImportReferenceInput = z.infer<typeof ImportReferenceSchema>;
 export type ImportAttachmentInput = z.infer<typeof ImportAttachmentSchema>;
 export type ImportNoteInput = z.infer<typeof ImportNoteSchema>;
+export type ImportRecallCardInput = z.infer<typeof ImportRecallCardSchema>;
 
 /**
  * Extracts the outermost balanced `{ ... }` JSON object cleanly while ignoring text inside string literals.

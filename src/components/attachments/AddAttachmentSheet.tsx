@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   Link2,
   Loader2,
+  Music,
   Plus,
   Upload,
 } from 'lucide-react';
@@ -15,6 +16,7 @@ import {
   cacheAttachmentForOffline,
   formatBytes,
   prepareLocalAttachmentFromFile,
+  syncSingleAttachmentToR2,
 } from '@/lib/offline/media-vault';
 import type { AttachmentKind, ReportAttachmentItem } from '@/types';
 
@@ -72,12 +74,14 @@ export function AddAttachmentSheet({
 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   useEffect(() => {
     if (open) {
       setTab(defaultTab);
       setInsertInline(canInsertInlineImage);
       setError(null);
+      setUploadProgress(null);
     }
   }, [open, defaultTab, canInsertInlineImage]);
 
@@ -96,19 +100,44 @@ export function AddAttachmentSheet({
     e.preventDefault();
     setError(null);
     if (!selectedFile) {
-      setError('يرجى اختيار صورة أو ملف PDF.');
+      setError('يرجى اختيار صورة أو ملف PDF أو ملف صوتي.');
       return;
     }
 
     setSaving(true);
+    setUploadProgress(null);
     try {
-      const attachment = await prepareLocalAttachmentFromFile({
+      let attachment = await prepareLocalAttachmentFromFile({
         userId,
         reportClientId,
         file: selectedFile,
         title: fileTitle,
         caption: fileCaption,
       });
+
+      if (isOnline) {
+        try {
+          setUploadProgress(5);
+          const syncRes = await syncSingleAttachmentToR2({
+            userId,
+            attachment,
+            onProgress: (pct) => setUploadProgress(pct),
+          });
+          if (syncRes.uploaded && syncRes.r2Key) {
+            attachment = { ...attachment, r2Key: syncRes.r2Key };
+          } else if (syncRes.unconfigured) {
+            showToast(
+              'محفوظ على جهازك فقط — أضف مفاتيح R2 للمزامنة السحابية.',
+              'info'
+            );
+          }
+        } catch {
+          showToast(
+            'تم حفظ الملف أوفلاين على جهازك، وسيُرفع إلى R2 عند توفر الشبكة.',
+            'info'
+          );
+        }
+      }
 
       const shouldInsert =
         insertInline && attachment.kind === 'image';
@@ -117,6 +146,7 @@ export function AddAttachmentSheet({
       setSelectedFile(null);
       setFileTitle('');
       setFileCaption('');
+      setUploadProgress(null);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تجهيز الملف.');
@@ -187,6 +217,10 @@ export function AddAttachmentSheet({
 
   const isSelectedImage =
     selectedFile?.type.toLowerCase().startsWith('image/') ?? false;
+  const isSelectedAudio =
+    (selectedFile?.type.toLowerCase().startsWith('audio/') ||
+      /\.(mp3|m4a|aac|ogg|wav|weba)$/i.test(selectedFile?.name ?? '')) ??
+    false;
 
   return (
     <BottomSheet
@@ -209,7 +243,7 @@ export function AddAttachmentSheet({
                 : 'text-[#6B7280] dark:text-[#9CA3AF]'
             }`}
           >
-            رفع صورة أو PDF
+            رفع صورة / PDF / صوت
           </button>
           <button
             type="button"
@@ -253,16 +287,16 @@ export function AddAttachmentSheet({
               ) : (
                 <div className="space-y-0.5">
                   <p className="text-sm font-semibold">
-                    اضغط لاختيار صورة أو ملف PDF (حتى 25MB)
+                    اضغط لاختيار صورة أو PDF أو ملف صوتي (حتى 50MB)
                   </p>
                   <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                    يُحفظ فورًا على جهازك أوفلاين ويُرفع للخادم لاحقًا
+                    يُحفظ فورًا أوفلاين على جهازك ويُرفع مباشرة إلى R2
                   </p>
                 </div>
               )}
               <input
                 type="file"
-                accept="image/*,application/pdf"
+                accept="image/*,application/pdf,audio/*,.mp3,.m4a,.wav,.ogg"
                 onChange={handleFileSelected}
                 className="sr-only"
               />
@@ -308,6 +342,20 @@ export function AddAttachmentSheet({
               </label>
             )}
 
+            {uploadProgress !== null && (
+              <div className="space-y-1">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#E5E7EB] dark:bg-[#262B38]">
+                  <div
+                    className="h-full bg-[#0F766E] transition-all dark:bg-[#14B8A6]"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+                <p className="text-xs tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
+                  جاري الرفع المباشر إلى Cloudflare R2... {uploadProgress}%
+                </p>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={saving || !selectedFile}
@@ -317,10 +365,12 @@ export function AddAttachmentSheet({
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : isSelectedImage ? (
                 <ImageIcon className="h-4 w-4" />
+              ) : isSelectedAudio ? (
+                <Music className="h-4 w-4" />
               ) : (
                 <FileText className="h-4 w-4" />
               )}
-              <span>حفظ المرفق محليًا</span>
+              <span>حفظ المرفق</span>
             </button>
           </form>
         ) : (

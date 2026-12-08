@@ -17,6 +17,7 @@ import type { MediaBlobRecord } from '@/lib/offline/db';
 import {
   cacheAttachmentForOffline,
   downloadAttachmentToDevice,
+  resolveCloudDownloadUrl,
 } from '@/lib/offline/media-vault';
 import type { ReportAttachmentItem } from '@/types';
 
@@ -44,6 +45,7 @@ export function ImageLightboxModal({
   const { isOnline, showToast } = useAppContext();
   const [scale, setScale] = useState(1);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [cloudUrl, setCloudUrl] = useState<string | null>(null);
   const [caching, setCaching] = useState(false);
 
   const activeIndex = images.findIndex((img) => img.id === activeId);
@@ -67,6 +69,24 @@ export function ImageLightboxModal({
   }, [open, cachedRecord]);
 
   useEffect(() => {
+    let active = true;
+    if (!open || cachedRecord?.blob || !activeImage || !activeImage.r2Key || !isOnline) {
+      setCloudUrl(null);
+      return;
+    }
+    void resolveCloudDownloadUrl(activeImage, { download: false })
+      .then((url) => {
+        if (active) setCloudUrl(url);
+      })
+      .catch(() => {
+        if (active) setCloudUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, cachedRecord?.blob, activeImage, isOnline]);
+
+  useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -79,6 +99,7 @@ export function ImageLightboxModal({
 
   const displaySrc =
     objectUrl ||
+    cloudUrl ||
     (activeImage.fileId
       ? `/api/media/${encodeURIComponent(activeImage.fileId)}`
       : activeImage.externalUrl || '');

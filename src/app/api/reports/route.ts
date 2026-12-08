@@ -128,7 +128,16 @@ export async function POST(request: Request) {
       userId: auth.userObjectId,
       folderId: parsed.data.folderId || null,
       title: parsed.data.title,
-      summary: parsed.data.summary,
+      summary:
+        parsed.data.summary || parsed.data.structuredSummary?.tldr || '',
+      structuredSummary: parsed.data.structuredSummary
+        ? {
+            ...parsed.data.structuredSummary,
+            updatedAt: parsed.data.structuredSummary.updatedAt
+              ? new Date(parsed.data.structuredSummary.updatedAt)
+              : now,
+          }
+        : null,
       tags: uniqueTags,
       status: parsed.data.status,
       contentJson: parsed.data.contentJson ?? null,
@@ -146,6 +155,17 @@ export async function POST(request: Request) {
         ...att,
         createdAt: att.createdAt ? new Date(att.createdAt) : now,
       })),
+      recallCards: parsed.data.recallCards.map((card) => ({
+        ...card,
+        lastReviewedAt: card.lastReviewedAt ? new Date(card.lastReviewedAt) : null,
+      })),
+      lastReviewedAt: parsed.data.lastReviewedAt
+        ? new Date(parsed.data.lastReviewedAt)
+        : null,
+      personalDecision: parsed.data.personalDecision,
+      relatedReportIds: Array.from(
+        new Set(parsed.data.relatedReportIds.map((id) => id.trim()).filter(Boolean))
+      ),
       version: 1,
       isDeleted: false,
     });

@@ -10,21 +10,29 @@ import {
   CheckCircle2,
   Edit3,
   FileDown,
+  FileUp,
+  Headphones,
   Highlighter,
   ListTree,
   Loader2,
   Paperclip,
+  Pause,
+  Play,
   Save,
+  Sliders,
   SlidersHorizontal,
   Sparkles,
   StickyNote,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
 import { AiReportStudioModal } from '@/components/ai/AiReportStudioModal';
+import { AiSummaryModal } from '@/components/ai/AiSummaryModal';
 import { AddAttachmentSheet } from '@/components/attachments/AddAttachmentSheet';
 import { AttachmentsDrawerContent } from '@/components/attachments/AttachmentsDrawerContent';
+import { ParagraphAudioRail } from '@/components/audio/ParagraphAudioRail';
 import { EditorToolbar } from '@/components/editor/EditorToolbar';
 import {
   MobileSelectionDock,
@@ -46,9 +54,21 @@ import {
   ExportStudioModal,
   type ExportStudioMode,
 } from '@/components/export/ExportStudioModal';
+import { ExportHubModal } from '@/components/export/ExportHubModal';
+import { ImportFileModal } from '@/components/files/ImportFileModal';
+import { ActiveRecallSection } from '@/components/report/ActiveRecallSection';
+import { PersonalDecisionCard } from '@/components/report/PersonalDecisionCard';
+import { RelatedReportsCard } from '@/components/report/RelatedReportsCard';
+import { ReportSummaryCard } from '@/components/report/ReportSummaryCard';
 import { ImageLightboxModal } from '@/components/viewers/ImageLightboxModal';
 import { PdfViewerModal } from '@/components/viewers/PdfViewerModal';
 import { VideoViewerModal } from '@/components/viewers/VideoViewerModal';
+import {
+  getSavedAudioResumeIndex,
+  useAudioPlayer,
+} from '@/context/AudioPlayerContext';
+import { useLiveReportAudioMap } from '@/lib/audio/audio-vault';
+import { extractSpeakableBlocks } from '@/lib/audio/speech-extractor';
 import {
   extractSelectionExportDoc,
   getSectionIdsForTocHeading,
@@ -60,8 +80,11 @@ import {
 } from '@/lib/import-to-tiptap';
 import { useLiveReportMediaMap } from '@/lib/offline/media-vault';
 import {
+  linkReportsBidirectionalLocalFirst,
   patchReportLocalFirst,
   softDeleteReportLocalFirst,
+  unlinkReportsBidirectionalLocalFirst,
+  useLiveUserReports,
 } from '@/lib/offline/repository';
 import { formatArabicDate, REPORT_STATUS_META } from '@/lib/report-constants';
 import {
@@ -72,12 +95,14 @@ import {
 } from '@/lib/tiptap-utils';
 import type {
   FolderItem,
+  RecallCardItem,
   ReferenceType,
   ReportAttachmentItem,
   ReportItem,
   ReportNoteItem,
   ReportReferenceItem,
   ReportStatus,
+  StructuredSummary,
 } from '@/types';
 
 interface ResearchEditorWorkspaceProps {
@@ -91,6 +116,9 @@ export function ResearchEditorWorkspace({
 }: ResearchEditorWorkspaceProps) {
   const router = useRouter();
   const { user, setSidebarFolders, showToast } = useAppContext();
+  const audioPlayer = useAudioPlayer();
+  const lastProgrammaticScrollAtRef = useRef(0);
+  const [savedResumeIdx, setSavedResumeIdx] = useState<number | null>(null);
 
   const [report, setReport] = useState<ReportItem>(initialReport);
   const [isEditing, setIsEditing] = useState(false);
@@ -139,6 +167,12 @@ export function ResearchEditorWorkspace({
   const [activeVideoAttachment, setActiveVideoAttachment] =
     useState<ReportAttachmentItem | null>(null);
   const [appendImportOpen, setAppendImportOpen] = useState(false);
+  const [appendAiPrefillText, setAppendAiPrefillText] = useState<string | undefined>(
+    undefined
+  );
+  const [fileAppendOpen, setFileAppendOpen] = useState(false);
+  const [aiSummaryOpen, setAiSummaryOpen] = useState(false);
+  const [exportHubOpen, setExportHubOpen] = useState(false);
   const [exportStudioState, setExportStudioState] = useState<{
     open: boolean;
     mode: ExportStudioMode;
@@ -158,6 +192,7 @@ export function ResearchEditorWorkspace({
     [report.attachments]
   );
   const mediaMap = useLiveReportMediaMap(user?.id, report.clientId);
+  const { reports: allUserReports } = useLiveUserReports(user?.id, [report]);
   const imageAttachments = useMemo(
     () =>
       reportAttachments.filter(
@@ -165,6 +200,22 @@ export function ResearchEditorWorkspace({
       ),
     [reportAttachments]
   );
+
+  // Support deep linking straight to edit mode (?edit=1) or Active Recall (#active-recall)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('edit') === '1') {
+      setIsEditing(true);
+    }
+    if (window.location.hash === '#active-recall') {
+      window.setTimeout(() => {
+        document
+          .getElementById('active-recall')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 180);
+    }
+  }, []);
 
   // Listen to inline TipTap image clicks to open Lightbox seamlessly
   useEffect(() => {
@@ -369,6 +420,7 @@ export function ResearchEditorWorkspace({
         folderId: string | null;
         title: string;
         summary: string;
+        structuredSummary: StructuredSummary | null;
         tags: string[];
         status: ReportStatus;
         contentJson: unknown;
@@ -376,6 +428,10 @@ export function ResearchEditorWorkspace({
         references: ReportReferenceItem[];
         notes: ReportNoteItem[];
         attachments: ReportAttachmentItem[];
+        recallCards: RecallCardItem[];
+        lastReviewedAt: string | null;
+        personalDecision: string;
+        relatedReportIds: string[];
       }>,
       successMsg?: string
     ): Promise<ReportItem | null> => {
@@ -398,6 +454,7 @@ export function ResearchEditorWorkspace({
 
         syncedVersionKeyRef.current = `${updated.clientId}:${updated.version}:${updated.updatedAt}`;
         setReport(updated);
+        audioPlayer.refreshActiveReportContent(updated);
         if (successMsg) {
           showToast(successMsg, 'success');
         }
@@ -407,7 +464,7 @@ export function ResearchEditorWorkspace({
         return null;
       }
     },
-    [report.clientId, showToast, user?.id]
+    [audioPlayer, report.clientId, showToast, user?.id]
   );
 
   async function handleSaveReport(finishEditing = false) {
@@ -683,6 +740,10 @@ export function ResearchEditorWorkspace({
       ...reportAttachments,
       ...(payload.attachments ?? []),
     ];
+    const mergedRecallCards = [
+      ...(report.recallCards ?? []),
+      ...(payload.recallCards ?? []),
+    ];
     const nextPlainText = extractPlainTextFromTipTapDoc(mergedDoc);
 
     const updated = await patchReport(
@@ -693,6 +754,7 @@ export function ResearchEditorWorkspace({
         notes: mergedNotes,
         tags: mergedTags,
         attachments: mergedAttachments,
+        recallCards: mergedRecallCards,
       },
       'تم إلحاق الفقرات والمصادر للتقرير بنجاح.'
     );
@@ -765,10 +827,19 @@ export function ResearchEditorWorkspace({
   async function handleDeleteAttachment(att: ReportAttachmentItem) {
     const nextAttachments = reportAttachments.filter((a) => a.id !== att.id);
     await patchReport({ attachments: nextAttachments }, 'تم حذف المرفق.');
-    if (att.fileId && typeof navigator !== 'undefined' && navigator.onLine) {
-      void fetch(`/api/media/${encodeURIComponent(att.fileId)}`, {
-        method: 'DELETE',
-      }).catch(() => {});
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      if (att.r2Key) {
+        void fetch('/api/media/object', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ r2Key: att.r2Key }),
+        }).catch(() => {});
+      }
+      if (att.fileId) {
+        void fetch(`/api/media/${encodeURIComponent(att.fileId)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
+      }
     }
   }
 
@@ -784,6 +855,10 @@ export function ResearchEditorWorkspace({
     }
     if (att.kind === 'video_link') {
       setActiveVideoAttachment(att);
+      return;
+    }
+    if (att.kind === 'audio') {
+      void audioPlayer.playAudioAttachment(att, report.title);
     }
   }
 
@@ -802,6 +877,148 @@ export function ResearchEditorWorkspace({
     }),
     [report, title, folderId, status, summary]
   );
+
+  const reportAudioMap = useLiveReportAudioMap(user?.id, report.clientId);
+  const speakableBlocks = useMemo(
+    () =>
+      extractSpeakableBlocks(
+        {
+          title,
+          summary,
+          contentJson: fullExportDoc,
+          plainText: report.plainText,
+        },
+        {
+          includeCodeCue: audioPlayer.prefs.includeCodeCue,
+          includeSummary: true,
+        }
+      ),
+    [
+      title,
+      summary,
+      fullExportDoc,
+      report.plainText,
+      audioPlayer.prefs.includeCodeCue,
+    ]
+  );
+  const cachedAudioCount = useMemo(
+    () =>
+      speakableBlocks.filter((b) => {
+        const seg = reportAudioMap.get(b.nodeId);
+        return seg && seg.contentHash === b.contentHash;
+      }).length,
+    [reportAudioMap, speakableBlocks]
+  );
+
+  useEffect(() => {
+    setSavedResumeIdx(getSavedAudioResumeIndex(report.clientId));
+  }, [report.clientId]);
+
+  // Zero-Collision guard: inform global AudioMiniPlayer whenever MobileSelectionDock is visible
+  useEffect(() => {
+    const visible = Boolean(!modalBlockingSelection && selectionSnap);
+    audioPlayer.setSelectionDockVisible(visible);
+    return () => {
+      audioPlayer.setSelectionDockVisible(false);
+    };
+  }, [audioPlayer, modalBlockingSelection, selectionSnap]);
+
+  // Highlight currently spoken paragraph cleanly in DOM & auto-follow without fighting user scroll
+  const isPlayingThisReport =
+    audioPlayer.activeSessionKind === 'report' &&
+    audioPlayer.activeReportId === report.clientId &&
+    audioPlayer.status !== 'idle';
+
+  const scrollToActiveSpeakingBlock = useCallback(() => {
+    const container = editorContainerRef.current;
+    const docIdx = audioPlayer.currentBlock?.docChildIndex;
+    if (!container || docIdx === null || docIdx === undefined) return;
+    const prose = container.querySelector('.ProseMirror');
+    const target = prose?.children[docIdx] as HTMLElement | undefined;
+    if (!target) return;
+
+    lastProgrammaticScrollAtRef.current = Date.now();
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [audioPlayer.currentBlock?.docChildIndex]);
+
+  useEffect(() => {
+    const container = editorContainerRef.current;
+    const prose = container?.querySelector('.ProseMirror');
+    if (!prose) return;
+
+    const children = Array.from(prose.children) as HTMLElement[];
+    for (const child of children) {
+      child.removeAttribute('data-speaking');
+    }
+
+    if (
+      !isPlayingThisReport ||
+      audioPlayer.currentBlock?.docChildIndex === null ||
+      audioPlayer.currentBlock?.docChildIndex === undefined
+    ) {
+      return;
+    }
+
+    const activeEl = children[audioPlayer.currentBlock.docChildIndex];
+    if (activeEl) {
+      activeEl.setAttribute('data-speaking', 'true');
+      if (
+        audioPlayer.prefs.autoFollowScroll &&
+        !audioPlayer.autoFollowPausedByUser
+      ) {
+        scrollToActiveSpeakingBlock();
+      }
+    }
+  }, [
+    isPlayingThisReport,
+    audioPlayer.currentBlock?.docChildIndex,
+    audioPlayer.prefs.autoFollowScroll,
+    audioPlayer.autoFollowPausedByUser,
+    scrollToActiveSpeakingBlock,
+  ]);
+
+  // Smart Yield Rule: manual wheel or touch scroll pauses auto-follow immediately
+  useEffect(() => {
+    if (!isPlayingThisReport || !audioPlayer.prefs.autoFollowScroll) return;
+
+    const onUserScroll = () => {
+      if (Date.now() - lastProgrammaticScrollAtRef.current < 850) return;
+      if (!audioPlayer.autoFollowPausedByUser) {
+        audioPlayer.setAutoFollowPausedByUser(true);
+      }
+    };
+
+    window.addEventListener('wheel', onUserScroll, { passive: true });
+    window.addEventListener('touchmove', onUserScroll, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', onUserScroll);
+      window.removeEventListener('touchmove', onUserScroll);
+    };
+  }, [
+    isPlayingThisReport,
+    audioPlayer,
+    audioPlayer.prefs.autoFollowScroll,
+    audioPlayer.autoFollowPausedByUser,
+  ]);
+
+  function handleHeaderListenToggle() {
+    if (isPlayingThisReport) {
+      if (
+        audioPlayer.status === 'playing' ||
+        audioPlayer.status === 'loading'
+      ) {
+        audioPlayer.pause();
+      } else {
+        void audioPlayer.resume();
+      }
+      return;
+    }
+    const startAt =
+      savedResumeIdx !== null && savedResumeIdx < speakableBlocks.length
+        ? savedResumeIdx
+        : 0;
+    void audioPlayer.playReport(exportReportSnapshot, startAt);
+  }
 
   function handleOpenFullExport() {
     setExportStudioState({
@@ -899,13 +1116,63 @@ export function ResearchEditorWorkspace({
             </span>
           )}
 
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleHeaderListenToggle}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-colors ${
+                isPlayingThisReport
+                  ? 'border-[#0F766E] bg-[#0F766E] text-white dark:border-[#14B8A6] dark:bg-[#14B8A6] dark:text-[#0B0D11]'
+                  : 'border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6]'
+              }`}
+            >
+              {isPlayingThisReport && audioPlayer.status === 'playing' ? (
+                <Pause className="h-4 w-4 shrink-0" />
+              ) : (
+                <Headphones
+                  className={`h-4 w-4 shrink-0 ${
+                    isPlayingThisReport
+                      ? ''
+                      : 'text-[#0F766E] dark:text-[#14B8A6]'
+                  }`}
+                />
+              )}
+              <span>
+                {isPlayingThisReport && audioPlayer.status === 'playing'
+                  ? 'إيقاف مؤقت'
+                  : 'استماع'}
+              </span>
+              {cachedAudioCount > 0 && (
+                <span
+                  className={`hidden sm:inline rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    isPlayingThisReport
+                      ? 'bg-white/20 text-white dark:bg-black/20 dark:text-[#0B0D11]'
+                      : 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
+                  }`}
+                >
+                  أوفلاين ✓
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => audioPlayer.openAudioStudio(exportReportSnapshot)}
+              aria-label="استوديو الصوت الأوفلاين والإعدادات"
+              title="استوديو الصوت الأوفلاين"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#374151] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#D1D5DB]"
+            >
+              <Sliders className="h-4 w-4" />
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={handleOpenFullExport}
+            onClick={() => setExportHubOpen(true)}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-sm font-semibold text-[#111827] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6]"
           >
             <FileDown className="h-4 w-4 text-[#0F766E] dark:text-[#14B8A6]" />
-            <span>تصدير PDF</span>
+            <span>تصدير</span>
           </button>
 
           {!isEditing ? (
@@ -1000,7 +1267,7 @@ export function ResearchEditorWorkspace({
           {title}
         </h1>
 
-        {summary && !metadataOpen && (
+        {summary && !metadataOpen && !report.structuredSummary && (
           <p
             dir="auto"
             className="text-sm leading-relaxed text-[#4B5563] dark:text-[#9CA3AF]"
@@ -1187,14 +1454,66 @@ export function ResearchEditorWorkspace({
 
           <button
             type="button"
-            onClick={() => setAppendImportOpen(true)}
+            onClick={() => {
+              setAppendAiPrefillText(undefined);
+              setAppendImportOpen(true);
+            }}
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/10 px-3.5 text-xs sm:text-sm font-semibold text-[#0F766E] hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
           >
             <Sparkles className="h-4 w-4 shrink-0" />
             <span>إضافة أجزاء بالـ AI</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setFileAppendOpen(true)}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 text-xs sm:text-sm font-medium text-[#111827] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6]"
+          >
+            <FileUp className="h-4 w-4 shrink-0 text-[#0F766E] dark:text-[#14B8A6]" />
+            <span>إضافة من ملف (.txt / .json)</span>
+          </button>
+
+          {savedResumeIdx !== null &&
+            savedResumeIdx > 0 &&
+            savedResumeIdx < speakableBlocks.length &&
+            !isPlayingThisReport && (
+              <button
+                type="button"
+                onClick={() =>
+                  void audioPlayer.playReport(
+                    exportReportSnapshot,
+                    savedResumeIdx
+                  )
+                }
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+              >
+                <Play className="h-3.5 w-3.5 shrink-0" />
+                <span className="tabular-nums">
+                  استكمال الاستماع (فقرة {savedResumeIdx + 1})
+                </span>
+              </button>
+            )}
         </div>
       </section>
+
+      {/* Collapsible Structured AI/Manual Summary Card */}
+      <ReportSummaryCard
+        report={exportReportSnapshot}
+        onOpenAiSummary={() => setAiSummaryOpen(true)}
+        onSaveSummary={async (nextStructured) => {
+          setSummary(nextStructured.tldr);
+          await patchReport(
+            {
+              structuredSummary: nextStructured,
+              summary: nextStructured.tldr,
+            },
+            'تم حفظ ملخص التقرير بنجاح ✓'
+          );
+        }}
+        onListenSummary={(speakText) => {
+          void audioPlayer.playSelection(speakText, `ملخص: ${title}`);
+        }}
+      />
 
       {/* Main Content + Desktop Auto-TOC */}
       <div className="flex items-start gap-6 min-w-0">
@@ -1212,12 +1531,21 @@ export function ResearchEditorWorkspace({
           <div
             ref={editorContainerRef}
             onClick={handleProseClick}
-            className={`rounded-2xl border bg-white p-5 sm:p-8 transition-colors dark:bg-[#12151C] ${
+            className={`relative rounded-2xl border bg-white transition-colors dark:bg-[#12151C] ${
               isEditing
-                ? 'border-[#0F766E]/50 ring-2 ring-[#0F766E]/10 dark:border-[#14B8A6]/50 dark:ring-[#14B8A6]/10'
-                : 'border-[#E5E7EB] dark:border-[#262B38]'
+                ? 'p-5 sm:p-8 border-[#0F766E]/50 ring-2 ring-[#0F766E]/10 dark:border-[#14B8A6]/50 dark:ring-[#14B8A6]/10'
+                : 'ps-12 pe-4 py-5 sm:ps-14 sm:pe-8 sm:py-8 border-[#E5E7EB] dark:border-[#262B38]'
             }`}
           >
+            {editor && (
+              <ParagraphAudioRail
+                editorContainerRef={editorContainerRef}
+                report={exportReportSnapshot}
+                blocks={speakableBlocks}
+                isEditing={isEditing}
+              />
+            )}
+
             {!editor ? (
               <div className="space-y-3 animate-pulse">
                 <div className="h-6 w-2/3 rounded-lg bg-[#F3F4F6] dark:bg-[#1A1E28]" />
@@ -1228,6 +1556,76 @@ export function ResearchEditorWorkspace({
               <EditorContent editor={editor} />
             )}
           </div>
+
+          {isPlayingThisReport && audioPlayer.autoFollowPausedByUser && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  audioPlayer.setAutoFollowPausedByUser(false);
+                  scrollToActiveSpeakingBlock();
+                }}
+                className="fixed top-[calc(4.4rem+env(safe-area-inset-top))] z-30 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[#0F766E]/40 bg-white/95 px-4 text-xs font-bold text-[#0F766E] shadow-lg backdrop-blur-md hover:bg-[#F0FDFA] dark:border-[#14B8A6]/40 dark:bg-[#12151C]/95 dark:text-[#14B8A6]"
+              >
+                <Volume2 className="h-4 w-4" />
+                <span>العودة للفقرة المقروءة</span>
+              </button>
+            </div>
+          )}
+
+          {/* Personal Practical Decision / Conclusion Box (Editable Even in Read Mode) */}
+          <PersonalDecisionCard
+            value={report.personalDecision ?? ''}
+            onSave={async (nextValue) => {
+              await patchReport(
+                { personalDecision: nextValue },
+                'تم حفظ الخلاصة العملية والقرار ✓'
+              );
+            }}
+          />
+
+          {/* Active Recall Flip Cards & Quick Quiz */}
+          <ActiveRecallSection
+            cards={report.recallCards ?? []}
+            lastReviewedAt={report.lastReviewedAt ?? null}
+            onUpdateCards={async (nextCards, nextReviewedAt) => {
+              await patchReport(
+                {
+                  recallCards: nextCards,
+                  ...(nextReviewedAt !== undefined
+                    ? { lastReviewedAt: nextReviewedAt }
+                    : {}),
+                },
+                nextReviewedAt !== undefined
+                  ? 'تم تسجيل مراجعة التقرير اليوم ✓'
+                  : undefined
+              );
+            }}
+          />
+
+          {/* Bidirectional Related Reports */}
+          <RelatedReportsCard
+            currentReport={report}
+            allReports={allUserReports}
+            onLinkReport={async (targetClientId) => {
+              if (!user?.id) return;
+              await linkReportsBidirectionalLocalFirst({
+                userId: user.id,
+                sourceClientId: report.clientId,
+                targetClientId,
+              });
+              showToast('تم ربط التقريرين بشكل متبادل ✓', 'success');
+            }}
+            onUnlinkReport={async (targetClientId) => {
+              if (!user?.id) return;
+              await unlinkReportsBidirectionalLocalFirst({
+                userId: user.id,
+                sourceClientId: report.clientId,
+                targetClientId,
+              });
+              showToast('تم فك الارتباط بين التقريرين.', 'info');
+            }}
+          />
         </div>
 
         {/* Desktop Sticky Auto-TOC Side Panel */}
@@ -1270,6 +1668,9 @@ export function ResearchEditorWorkspace({
         onAttachRef={(snap) => setAttachRefSheetSnap(snap)}
         onQuickHighlight={handleQuickHighlight}
         onExportSelectionPdf={handleExportSelectionPdf}
+        onListenSelection={(snap) =>
+          void audioPlayer.playSelection(snap.text, title)
+        }
       />
 
       {/* Selection Sheet 1: Add Quote Note */}
@@ -1456,8 +1857,59 @@ export function ResearchEditorWorkspace({
         folders={folders}
         existingReportTitle={title}
         existingReferences={report.references}
-        onClose={() => setAppendImportOpen(false)}
+        initialRawText={appendAiPrefillText}
+        onClose={() => {
+          setAppendImportOpen(false);
+          setAppendAiPrefillText(undefined);
+        }}
         onConfirmAppend={handleAppendImport}
+      />
+
+      {/* Append From File (.txt, .json, .md) Modal */}
+      <ImportFileModal
+        open={fileAppendOpen}
+        mode="append"
+        folders={folders}
+        existingReportTitle={title}
+        existingReferences={report.references}
+        onClose={() => setFileAppendOpen(false)}
+        onConfirmAppend={handleAppendImport}
+        onHandoffToAiStudio={(raw) => {
+          setAppendAiPrefillText(raw);
+          setAppendImportOpen(true);
+        }}
+      />
+
+      {/* Unified Multi-Format Export Hub (PDF, TXT, JSON, MD) */}
+      <ExportHubModal
+        open={exportHubOpen}
+        onClose={() => setExportHubOpen(false)}
+        report={exportReportSnapshot}
+        folders={folders}
+        fullDoc={fullExportDoc}
+        onOpenPdfStudio={(sectionIds) => {
+          setExportStudioState({
+            open: true,
+            mode: sectionIds && sectionIds.length > 0 ? 'sections' : 'full',
+            sectionIds,
+            selectionDoc: null,
+            selectionPreviewText: '',
+          });
+        }}
+      />
+
+      {/* Smart AI Copy-Paste Report Summary Modal */}
+      <AiSummaryModal
+        open={aiSummaryOpen}
+        report={exportReportSnapshot}
+        onClose={() => setAiSummaryOpen(false)}
+        onSaveStructuredSummary={async (nextStructured) => {
+          setSummary(nextStructured.tldr);
+          await patchReport({
+            structuredSummary: nextStructured,
+            summary: nextStructured.tldr,
+          });
+        }}
       />
 
       {/* Offline A4 Vector PDF Export Studio */}

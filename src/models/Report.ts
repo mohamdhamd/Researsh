@@ -1,5 +1,33 @@
 import mongoose, { Schema, type Model, type Types } from 'mongoose';
-import type { AttachmentKind, ReferenceType, ReportStatus } from '@/types';
+import type {
+  AttachmentKind,
+  RecallConfidence,
+  ReferenceType,
+  ReportStatus,
+  StructuredSummary,
+} from '@/types';
+
+export interface IRecallCard {
+  id: string;
+  question: string;
+  answer: string;
+  confidence?: RecallConfidence;
+  lastReviewedAt?: Date | null;
+}
+
+export interface IStructuredSummaryTerm {
+  term: string;
+  meaning: string;
+}
+
+export interface IStructuredSummary {
+  tldr: string;
+  keyPoints: string[];
+  keyTerms?: IStructuredSummaryTerm[];
+  actionableTakeaway?: string;
+  style?: StructuredSummary['style'];
+  updatedAt: Date;
+}
 
 export interface IReportReference {
   id: string;
@@ -25,6 +53,7 @@ export interface IReportAttachment {
   title: string;
   caption?: string;
   fileId?: string;
+  r2Key?: string;
   externalUrl?: string;
   mimeType?: string;
   sizeBytes?: number;
@@ -37,6 +66,7 @@ export interface IReport {
   folderId: string | null;
   title: string;
   summary: string;
+  structuredSummary?: IStructuredSummary | null;
   tags: string[];
   status: ReportStatus;
   contentJson: unknown;
@@ -44,6 +74,10 @@ export interface IReport {
   references: IReportReference[];
   notes: IReportNote[];
   attachments: IReportAttachment[];
+  recallCards: IRecallCard[];
+  lastReviewedAt: Date | null;
+  personalDecision: string;
+  relatedReportIds: string[];
   version: number;
   isDeleted: boolean;
   createdAt: Date;
@@ -83,16 +117,54 @@ const EmbeddedAttachmentSchema = new Schema<IReportAttachment>(
     id: { type: String, required: true, trim: true },
     kind: {
       type: String,
-      enum: ['image', 'pdf', 'image_link', 'pdf_link', 'video_link'],
+      enum: ['image', 'pdf', 'audio', 'image_link', 'pdf_link', 'video_link'],
       required: true,
     },
     title: { type: String, required: true, trim: true },
     caption: { type: String, default: '', trim: true },
     fileId: { type: String, trim: true },
+    r2Key: { type: String, trim: true },
     externalUrl: { type: String, trim: true },
     mimeType: { type: String, trim: true },
     sizeBytes: { type: Number },
     createdAt: { type: Date, default: () => new Date() },
+  },
+  { _id: false }
+);
+
+const RecallCardSchema = new Schema<IRecallCard>(
+  {
+    id: { type: String, required: true, trim: true },
+    question: { type: String, required: true, trim: true },
+    answer: { type: String, required: true, trim: true },
+    confidence: {
+      type: String,
+      enum: ['hard', 'good', 'easy'],
+    },
+    lastReviewedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
+const StructuredSummaryTermSchema = new Schema<IStructuredSummaryTerm>(
+  {
+    term: { type: String, required: true, trim: true },
+    meaning: { type: String, required: true, trim: true },
+  },
+  { _id: false }
+);
+
+const StructuredSummarySchema = new Schema<IStructuredSummary>(
+  {
+    tldr: { type: String, required: true, trim: true },
+    keyPoints: { type: [String], default: [] },
+    keyTerms: { type: [StructuredSummaryTermSchema], default: [] },
+    actionableTakeaway: { type: String, default: '', trim: true },
+    style: {
+      type: String,
+      enum: ['brief', 'balanced', 'detailed'],
+    },
+    updatedAt: { type: Date, default: () => new Date() },
   },
   { _id: false }
 );
@@ -109,6 +181,7 @@ const ReportSchema = new Schema<IReport>(
     folderId: { type: String, default: null, index: true },
     title: { type: String, required: true, trim: true },
     summary: { type: String, default: '', trim: true },
+    structuredSummary: { type: StructuredSummarySchema, default: null },
     tags: { type: [String], default: [] },
     status: {
       type: String,
@@ -121,6 +194,10 @@ const ReportSchema = new Schema<IReport>(
     references: { type: [ReferenceSchema], default: [] },
     notes: { type: [EmbeddedNoteSchema], default: [] },
     attachments: { type: [EmbeddedAttachmentSchema], default: [] },
+    recallCards: { type: [RecallCardSchema], default: [] },
+    lastReviewedAt: { type: Date, default: null },
+    personalDecision: { type: String, default: '' },
+    relatedReportIds: { type: [String], default: [] },
     version: { type: Number, default: 1, min: 1 },
     isDeleted: { type: Boolean, default: false, index: true },
   },

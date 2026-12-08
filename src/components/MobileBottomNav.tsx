@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import {
   FileText,
   FolderOpen,
-  PlusCircle,
+  Inbox,
   Sparkles,
   User,
 } from 'lucide-react';
@@ -13,7 +13,7 @@ import { useAppContext } from '@/components/AppProviders';
 
 export function MobileBottomNav() {
   const pathname = usePathname();
-  const { user } = useAppContext();
+  const { user, openInboxCount } = useAppContext();
 
   const items = [
     {
@@ -21,30 +21,35 @@ export function MobileBottomNav() {
       label: 'التقارير',
       icon: FileText,
       isActive: pathname === '/' || (pathname.startsWith('/reports/') && pathname !== '/reports/new'),
+      badge: 0,
     },
     {
       href: '/folders',
       label: 'المجلدات',
       icon: FolderOpen,
       isActive: pathname === '/folders',
+      badge: 0,
+    },
+    {
+      href: '/inbox',
+      label: 'الوارد',
+      icon: Inbox,
+      isActive: pathname === '/inbox',
+      badge: user ? openInboxCount : 0,
     },
     {
       href: '/?ai=1',
       label: 'بالـ AI',
       icon: Sparkles,
       isActive: false,
-    },
-    {
-      href: '/reports/new',
-      label: 'جديد',
-      icon: PlusCircle,
-      isActive: pathname === '/reports/new',
+      badge: 0,
     },
     {
       href: user ? '/account' : '/login',
       label: user ? 'حسابي' : 'الدخول',
       icon: User,
       isActive: pathname === '/account' || pathname === '/login' || pathname === '/signup',
+      badge: 0,
     },
   ];
 
@@ -71,13 +76,18 @@ export function MobileBottomNav() {
                   );
                 }
               }}
-              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-xs font-medium transition-colors ${
+              className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-xs font-medium transition-colors ${
                 item.isActive
                   ? 'bg-[#0F766E]/10 text-[#0F766E] dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]'
                   : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#1A1E28] dark:hover:text-[#F3F4F6]'
               }`}
             >
               <Icon className="h-5 w-5 shrink-0" />
+              {item.badge > 0 && (
+                <span className="absolute top-1.5 end-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0F766E] px-1 text-[10px] font-bold leading-none text-white dark:bg-[#14B8A6] dark:text-[#0B0D11]">
+                  {item.badge > 99 ? '99+' : item.badge}
+                </span>
+              )}
               <span className="truncate">{item.label}</span>
             </Link>
           );

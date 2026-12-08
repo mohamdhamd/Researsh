@@ -9,10 +9,12 @@ import type {
 import type { CalloutTone } from '@/lib/report-constants';
 import type { TipTapMark, TipTapNode } from '@/lib/tiptap-utils';
 import type {
+  RecallCardItem,
   ReportAttachmentItem,
   ReportNoteItem,
   ReportReferenceItem,
   ReportStatus,
+  StructuredSummary,
 } from '@/types';
 
 const HIGHLIGHT_HEX_MAP: Record<ImportHighlightName, string> = {
@@ -462,6 +464,9 @@ export interface ConvertedReportPayload {
   references: ReportReferenceItem[];
   notes: ReportNoteItem[];
   attachments: ReportAttachmentItem[];
+  recallCards: RecallCardItem[];
+  personalDecision?: string;
+  structuredSummary?: StructuredSummary | null;
   /** Newly added references only (useful when appending onto an existing report). */
   addedReferences: ReportReferenceItem[];
   /** All converted blocks ready to append cleanly. */
@@ -518,9 +523,29 @@ export function convertImportToReportPayload(
     updatedAt: now,
   }));
 
+  const recallCards: RecallCardItem[] = (parsed.recallCards ?? []).map(
+    (card) => ({
+      id: generateClientUuid(),
+      question: card.question,
+      answer: card.answer,
+      lastReviewedAt: null,
+    })
+  );
+
+  const structuredSummary: StructuredSummary | null = parsed.structuredSummary
+    ? {
+        tldr: parsed.structuredSummary.tldr,
+        keyPoints: parsed.structuredSummary.keyPoints ?? [],
+        keyTerms: parsed.structuredSummary.keyTerms ?? [],
+        actionableTakeaway: parsed.structuredSummary.actionableTakeaway ?? '',
+        style: parsed.structuredSummary.style,
+        updatedAt: parsed.structuredSummary.updatedAt ?? now,
+      }
+    : null;
+
   return {
     title: parsed.title,
-    summary: parsed.summary,
+    summary: parsed.summary || structuredSummary?.tldr || '',
     tags: Array.from(new Set(parsed.tags.map((t) => t.trim()).filter(Boolean))),
     status: parsed.status,
     contentJson,
@@ -528,6 +553,9 @@ export function convertImportToReportPayload(
     references: addedRefs,
     notes,
     attachments,
+    recallCards,
+    personalDecision: parsed.personalDecision ?? '',
+    structuredSummary,
     addedReferences: addedRefs,
     appendedBlocks: tiptapBlocks,
     mergedReferences: mergedRefs,

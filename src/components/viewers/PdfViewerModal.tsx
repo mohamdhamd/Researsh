@@ -21,6 +21,7 @@ import {
   cacheAttachmentForOffline,
   downloadAttachmentToDevice,
   formatBytes,
+  resolveCloudDownloadUrl,
 } from '@/lib/offline/media-vault';
 import type { ReportAttachmentItem } from '@/types';
 
@@ -106,11 +107,9 @@ export function PdfViewerModal({
             );
           }
 
-          const url = currentAttachment.fileId
-            ? `/api/media/${encodeURIComponent(currentAttachment.fileId)}`
-            : currentAttachment.externalUrl
-            ? `/api/media/proxy?url=${encodeURIComponent(currentAttachment.externalUrl)}`
-            : null;
+          const url = await resolveCloudDownloadUrl(currentAttachment, {
+            download: false,
+          });
 
           if (!url) {
             throw new Error('لا يوجد مسار لتحميل ملف الـ PDF.');

@@ -4,6 +4,11 @@ import { NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { isAllowedMediaMime, MAX_MEDIA_FILE_BYTES } from '@/lib/gridfs';
 
+function isAllowedProxyMime(mime: string): boolean {
+  const clean = mime.split(';')[0].trim().toLowerCase();
+  return isAllowedMediaMime(clean) || clean.startsWith('audio/');
+}
+
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -140,9 +145,9 @@ export async function GET(request: Request) {
       .trim()
       .toLowerCase();
 
-    if (!isAllowedMediaMime(contentType)) {
+    if (!isAllowedProxyMime(contentType)) {
       return NextResponse.json(
-        { error: 'الرابط لا يشير إلى صورة أو ملف PDF صالح.' },
+        { error: 'الرابط لا يشير إلى صورة أو ملف PDF أو ملف صوتي صالح.' },
         { status: 415 }
       );
     }

@@ -3,34 +3,58 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, BookOpenCheck, Loader2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  BookOpenCheck,
+  Eye,
+  EyeOff,
+  Loader2,
+} from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 import type { AuthUser } from '@/types';
+
+const USERNAME_HINT_REGEX = /^[a-z0-9._-]{3,24}$/;
 
 export function AuthFormClient({ mode }: { mode: 'login' | 'signup' }) {
   const router = useRouter();
   const { setUser, showToast } = useAppContext();
 
-  const [name, setName] = useState('');
+  const [identifier, setIdentifier] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const isSignup = mode === 'signup';
+  const normalizedUsername = username.trim().toLowerCase();
+  const usernameValidOrEmpty =
+    !normalizedUsername || USERNAME_HINT_REGEX.test(normalizedUsername);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
-    if (isSignup && name.trim().length < 2) {
-      setError('الاسم يجب أن لا يقل عن حرفين.');
+    if (isSignup) {
+      if (!USERNAME_HINT_REGEX.test(normalizedUsername)) {
+        setError(
+          'اسم المستخدم يجب أن يكون 3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو (. _ -) بدون مسافات.'
+        );
+        return;
+      }
+      const cleanEmail = email.trim().toLowerCase();
+      if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setError('صيغة البريد الإلكتروني غير صحيحة.');
+        return;
+      }
+    } else if (!identifier.trim()) {
+      setError('يرجى إدخال اسم المستخدم أو البريد الإلكتروني.');
       return;
     }
-    if (!email.trim()) {
-      setError('يرجى إدخال البريد الإلكتروني.');
-      return;
-    }
+
     if (password.length < (isSignup ? 6 : 1)) {
       setError(
         isSignup
@@ -44,8 +68,16 @@ export function AuthFormClient({ mode }: { mode: 'login' | 'signup' }) {
     try {
       const endpoint = isSignup ? '/api/auth/signup' : '/api/auth/login';
       const payload = isSignup
-        ? { name: name.trim(), email: email.trim(), password }
-        : { email: email.trim(), password };
+        ? {
+            username: normalizedUsername,
+            ...(email.trim() ? { email: email.trim().toLowerCase() } : {}),
+            ...(name.trim() ? { name: name.trim() } : {}),
+            password,
+          }
+        : {
+            identifier: identifier.trim().toLowerCase(),
+            password,
+          };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -65,7 +97,9 @@ export function AuthFormClient({ mode }: { mode: 'login' | 'signup' }) {
 
       setUser(data.user);
       showToast(
-        isSignup ? 'تم إنشاء حسابك بنجاح.' : `مرحبًا بعودتك، ${data.user.name}.`,
+        isSignup
+          ? 'تم إنشاء حسابك بنجاح.'
+          : `مرحبًا بعودتك، ${data.user.name}.`,
         'success'
       );
       router.push('/');
@@ -90,8 +124,8 @@ export function AuthFormClient({ mode }: { mode: 'login' | 'signup' }) {
             </h1>
             <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF]">
               {isSignup
-                ? 'ابدأ حفظ تقاريرك ومجلداتك البحثية في مساحة خاصة.'
-                : 'سجّل دخولك للوصول إلى تقاريرك ومجلداتك وملاحظاتك.'}
+                ? 'ابدأ بحفظ تقاريرك ومراجعتها من أي جهاز في ثوانٍ.'
+                : 'ادخل باسم المستخدم أو البريد الإلكتروني للوصول لمكتبتك.'}
             </p>
           </div>
         </div>
@@ -107,44 +141,106 @@ export function AuthFormClient({ mode }: { mode: 'login' | 'signup' }) {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {isSignup && (
+          {!isSignup ? (
             <div className="space-y-1.5">
               <label
-                htmlFor="auth-name"
+                htmlFor="auth-identifier"
                 className="block text-sm font-medium text-[#111827] dark:text-[#E5E7EB]"
               >
-                الاسم الكامل
+                اسم المستخدم أو البريد الإلكتروني
               </label>
               <input
-                id="auth-name"
+                id="auth-identifier"
                 type="text"
-                autoComplete="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="مثال: د. أحمد محمود"
-                className="min-h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-base text-[#111827] outline-none transition-colors focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 dark:border-[#2E3545] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:focus:border-[#14B8A6]"
+                dir="ltr"
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="username"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="مثال: mohamed_h أو name@gmail.com"
+                className="min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-base text-start text-[#111827] outline-none transition-colors focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 dark:border-[#2E3545] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:focus:border-[#14B8A6]"
               />
             </div>
-          )}
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="auth-username"
+                  className="block text-sm font-medium text-[#111827] dark:text-[#E5E7EB]"
+                >
+                  اسم المستخدم (مطلوب)
+                </label>
+                <input
+                  id="auth-username"
+                  type="text"
+                  dir="ltr"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="mohamed_h"
+                  className={`min-h-12 w-full rounded-xl border bg-white px-3.5 text-base text-start text-[#111827] outline-none transition-colors focus:ring-2 dark:bg-[#1A1E28] dark:text-[#F3F4F6] ${
+                    usernameValidOrEmpty
+                      ? 'border-[#D1D5DB] focus:border-[#0F766E] focus:ring-[#0F766E]/20 dark:border-[#2E3545] dark:focus:border-[#14B8A6]'
+                      : 'border-amber-400 focus:border-amber-500 focus:ring-amber-500/20'
+                  }`}
+                />
+                <p
+                  className={`text-xs ${
+                    usernameValidOrEmpty
+                      ? 'text-[#6B7280] dark:text-[#9CA3AF]'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  حروف إنجليزية وأرقام فقط، بدون مسافات — للدخول السريع
+                </p>
+              </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="auth-email"
-              className="block text-sm font-medium text-[#111827] dark:text-[#E5E7EB]"
-            >
-              البريد الإلكتروني
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              dir="ltr"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@example.com"
-              className="min-h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-base text-end text-[#111827] outline-none transition-colors focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 dark:border-[#2E3545] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:focus:border-[#14B8A6]"
-            />
-          </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="auth-email"
+                  className="block text-sm font-medium text-[#111827] dark:text-[#E5E7EB]"
+                >
+                  البريد الإلكتروني / Gmail (اختياري)
+                </label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  dir="ltr"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@gmail.com"
+                  className="min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-base text-start text-[#111827] outline-none transition-colors focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 dark:border-[#2E3545] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:focus:border-[#14B8A6]"
+                />
+                <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                  تقدر تضيفه دلوقتي أو بعدين، وينفع تسجل دخول بيه أو باسم المستخدم
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="auth-name"
+                  className="block text-sm font-medium text-[#111827] dark:text-[#E5E7EB]"
+                >
+                  الاسم المعروض (اختياري)
+                </label>
+                <input
+                  id="auth-name"
+                  type="text"
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="مثال: د. محمد حمد"
+                  className="min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-base text-[#111827] outline-none transition-colors focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 dark:border-[#2E3545] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:focus:border-[#14B8A6]"
+                />
+              </div>
+            </>
+          )}
 
           <div className="space-y-1.5">
             <label
@@ -153,15 +249,29 @@ export function AuthFormClient({ mode }: { mode: 'login' | 'signup' }) {
             >
               كلمة المرور
             </label>
-            <input
-              id="auth-password"
-              type="password"
-              autoComplete={isSignup ? 'new-password' : 'current-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={isSignup ? '6 أحرف على الأقل' : 'أدخل كلمة المرور'}
-              className="min-h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-base text-[#111827] outline-none transition-colors focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 dark:border-[#2E3545] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:focus:border-[#14B8A6]"
-            />
+            <div className="relative flex items-center">
+              <input
+                id="auth-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={isSignup ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={isSignup ? '6 أحرف على الأقل' : 'أدخل كلمة المرور'}
+                className="min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white pe-12 ps-3.5 text-base text-[#111827] outline-none transition-colors focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 dark:border-[#2E3545] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:focus:border-[#14B8A6]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                className="absolute end-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#232936] dark:hover:text-[#F3F4F6]"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
 
           <button

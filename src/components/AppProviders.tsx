@@ -19,6 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import { BottomSheet } from '@/components/BottomSheet';
+import { AudioMiniPlayer } from '@/components/audio/AudioMiniPlayer';
+import { AudioStudioModal } from '@/components/audio/AudioStudioModal';
+import { QuickCaptureModal } from '@/components/inbox/QuickCaptureModal';
+import { AudioPlayerProvider } from '@/context/AudioPlayerContext';
 import {
   getCachedUserMeta,
   getLastSyncedAtMeta,
@@ -28,6 +32,7 @@ import {
   clearSensitiveIndexedDbData,
   getQueuedChangesCount,
   useLiveUserFolders,
+  useOpenInboxCount,
   usePendingSyncCount,
 } from '@/lib/offline/repository';
 import { runFullSync, subscribeSyncResults } from '@/lib/offline/sync-engine';
@@ -63,6 +68,8 @@ interface AppContextValue {
   ) => void;
   sidebarFolders: FolderItem[];
   setSidebarFolders: (folders: FolderItem[]) => void;
+  openQuickCapture: () => void;
+  openInboxCount: number;
 }
 
 const CACHED_USER_KEY = 'research_cached_user_v1';
@@ -95,12 +102,18 @@ export function AppProviders({
 
   const [logoutWarningCount, setLogoutWarningCount] = useState<number | null>(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
 
   const pendingCount = usePendingSyncCount(user?.id);
+  const openInboxCount = useOpenInboxCount(user?.id);
   const { folders: liveFolders } = useLiveUserFolders(
     user?.id,
     fallbackSidebarFolders
   );
+
+  const openQuickCapture = useCallback(() => {
+    setQuickCaptureOpen(true);
+  }, []);
 
   const showToast = useCallback(
     (
@@ -414,7 +427,10 @@ export function AppProviders({
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: user.email, password: reloginPassword }),
+        body: JSON.stringify({
+          identifier: user.username || user.email || '',
+          password: reloginPassword,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         user?: AuthUser;
@@ -463,6 +479,8 @@ export function AppProviders({
       showToast,
       sidebarFolders: liveFolders,
       setSidebarFolders: setFallbackSidebarFolders,
+      openQuickCapture,
+      openInboxCount,
     }),
     [
       user,
@@ -479,12 +497,22 @@ export function AppProviders({
       syncNow,
       showToast,
       liveFolders,
+      openQuickCapture,
+      openInboxCount,
     ]
   );
 
   return (
     <AppContext.Provider value={value}>
-      {children}
+      <AudioPlayerProvider>
+        {children}
+        <AudioMiniPlayer />
+        <AudioStudioModal />
+        <QuickCaptureModal
+          open={quickCaptureOpen}
+          onClose={() => setQuickCaptureOpen(false)}
+        />
+      </AudioPlayerProvider>
 
       {/* Re-Login Modal on 401 Expiry (Preserves ALL IndexedDB edits!) */}
       <BottomSheet
@@ -509,10 +537,10 @@ export function AppProviders({
 
           <div className="space-y-1">
             <label className="block text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
-              البريد الإلكتروني
+              اسم المستخدم / البريد الإلكتروني
             </label>
             <p dir="ltr" className="text-sm font-semibold text-end">
-              {user?.email}
+              {user?.username ? `@${user.username}` : user?.email}
             </p>
           </div>
 

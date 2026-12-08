@@ -13,6 +13,9 @@
     "seed": "tsx src/scripts/seed.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@aws-sdk/s3-request-presigner": "^3.1184.0",
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
     "@tiptap/extension-color": "^3.35.1",
     "@tiptap/extension-highlight": "^3.35.1",
     "@tiptap/extension-image": "^3.35.1",

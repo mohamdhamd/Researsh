@@ -4,11 +4,12 @@ import {
   getOfflineDb,
   META_KEYS,
   type LocalFolderRecord,
+  type LocalInboxRecord,
   type LocalReportRecord,
   type SyncQueueItem,
 } from '@/lib/offline/db';
 import { flushPendingMediaUploads } from '@/lib/offline/media-vault';
-import type { FolderItem, ReportItem } from '@/types';
+import type { FolderItem, InboxItem, ReportItem } from '@/types';
 
 export interface SyncConflictInfo {
   originalClientId: string;
@@ -35,6 +36,7 @@ interface SyncApiResponse {
   serverTime?: string;
   folders?: FolderItem[];
   reports?: ReportItem[];
+  inboxItems?: InboxItem[];
   conflicts?: SyncConflictInfo[];
   syncedFolderIds?: string[];
   syncedReportIds?: string[];
@@ -87,10 +89,13 @@ async function checkServiceWorkerUpdates(): Promise<void> {
 function coalesceQueuedChanges(items: SyncQueueItem[]) {
   const folderChanges = new Map<string, SyncQueueItem>();
   const reportChanges = new Map<string, SyncQueueItem>();
+  const inboxChanges = new Map<string, SyncQueueItem>();
 
   for (const item of items) {
     if (item.entityType === 'folder') {
       folderChanges.set(item.clientId, item);
+    } else if (item.entityType === 'inbox') {
+      inboxChanges.set(item.clientId, item);
     } else {
       reportChanges.set(item.clientId, item);
     }
@@ -110,6 +115,12 @@ function coalesceQueuedChanges(items: SyncQueueItem[]) {
         typeof item.payload.baseUpdatedAt === 'string'
           ? item.payload.baseUpdatedAt
           : null,
+      payload: item.payload,
+      updatedAt: item.createdAt,
+    })),
+    inboxItems: Array.from(inboxChanges.values()).map((item) => ({
+      clientId: item.clientId,
+      operation: item.operation,
       payload: item.payload,
       updatedAt: item.createdAt,
     })),
@@ -238,6 +249,9 @@ export async function runFullSync(options?: {
 
       const pulledFolders = Array.isArray(data.folders) ? data.folders : [];
       const pulledReports = Array.isArray(data.reports) ? data.reports : [];
+      const pulledInboxItems = Array.isArray(data.inboxItems)
+        ? data.inboxItems
+        : [];
       const conflicts = Array.isArray(data.conflicts) ? data.conflicts : [];
       const serverTime = data.serverTime ?? new Date().toISOString();
 
@@ -247,6 +261,7 @@ export async function runFullSync(options?: {
         'rw',
         db.reports,
         db.folders,
+        db.inboxItems,
         db.syncQueue,
         db.meta,
         async () => {
@@ -279,6 +294,11 @@ export async function runFullSync(options?: {
               .filter((q) => q.entityType === 'report')
               .map((q) => q.clientId)
           );
+          const stillPendingInbox = new Set(
+            remainingQueue
+              .filter((q) => q.entityType === 'inbox')
+              .map((q) => q.clientId)
+          );
 
           if (pulledFolders.length > 0) {
             const folderRecords: LocalFolderRecord[] = pulledFolders
@@ -299,11 +319,29 @@ export async function runFullSync(options?: {
               .map((r) => ({
                 ...r,
                 attachments: r.attachments ?? [],
+                structuredSummary: r.structuredSummary ?? null,
+                recallCards: r.recallCards ?? [],
+                lastReviewedAt: r.lastReviewedAt ?? null,
+                personalDecision: r.personalDecision ?? '',
+                relatedReportIds: r.relatedReportIds ?? [],
                 syncStatus: 'synced',
                 baseUpdatedAt: r.updatedAt,
               }));
             if (reportRecords.length > 0) {
               await db.reports.bulkPut(reportRecords);
+            }
+          }
+
+          if (pulledInboxItems.length > 0) {
+            const inboxRecords: LocalInboxRecord[] = pulledInboxItems
+              .filter((item) => !stillPendingInbox.has(item.clientId))
+              .map((item) => ({
+                ...item,
+                syncStatus: 'synced',
+                baseUpdatedAt: item.updatedAt,
+              }));
+            if (inboxRecords.length > 0) {
+              await db.inboxItems.bulkPut(inboxRecords);
             }
           }
 
@@ -320,8 +358,12 @@ export async function runFullSync(options?: {
 
       const successResult: SyncResult = {
         ok: true,
-        pushedCount: changes.folders.length + changes.reports.length,
-        pulledCount: pulledFolders.length + pulledReports.length,
+        pushedCount:
+          changes.folders.length +
+          changes.reports.length +
+          changes.inboxItems.length,
+        pulledCount:
+          pulledFolders.length + pulledReports.length + pulledInboxItems.length,
         conflicts,
         serverTime,
       };

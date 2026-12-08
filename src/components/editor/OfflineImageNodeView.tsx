@@ -25,6 +25,7 @@ export function OfflineImageNodeView({
   }, [attachmentId]);
 
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [cloudUrl, setCloudUrl] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
@@ -40,7 +41,52 @@ export function OfflineImageNodeView({
     };
   }, [cachedRecord]);
 
-  const resolvedSrc = blobUrl || src;
+  // Cross-device fallback: if blob isn't cached yet on this device, check local report metadata for an R2 key
+  useEffect(() => {
+    let active = true;
+    if (
+      blobUrl ||
+      !attachmentId ||
+      typeof window === 'undefined' ||
+      !navigator.onLine ||
+      (!src.startsWith('/offline-media/') && Boolean(src))
+    ) {
+      setCloudUrl(null);
+      return;
+    }
+
+    async function lookupR2Url() {
+      try {
+        const reports = await getOfflineDb().reports.toArray();
+        for (const r of reports) {
+          const match = (r.attachments ?? []).find((a) => a.id === attachmentId);
+          if (match?.r2Key) {
+            const qs = new URLSearchParams({
+              key: match.r2Key,
+              download: '0',
+              name: match.title,
+            });
+            const res = await fetch(`/api/media/presign-download?${qs.toString()}`);
+            const data = (await res.json().catch(() => ({}))) as { url?: string };
+            if (active && res.ok && data.url) {
+              setCloudUrl(data.url);
+              setLoadFailed(false);
+            }
+            return;
+          }
+        }
+      } catch {
+        // Offline / not cached
+      }
+    }
+
+    void lookupR2Url();
+    return () => {
+      active = false;
+    };
+  }, [blobUrl, attachmentId, src]);
+
+  const resolvedSrc = blobUrl || cloudUrl || src;
   const isEditable = editor.isEditable;
 
   return (

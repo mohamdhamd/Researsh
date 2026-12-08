@@ -2,10 +2,15 @@ import mongoose from 'mongoose';
 import type { ZodError } from 'zod';
 import type {
   FolderItem,
+  InboxItem,
+  InboxItemKind,
+  InboxItemStatus,
+  RecallCardItem,
   ReportAttachmentItem,
   ReportItem,
   ReportNoteItem,
   ReportReferenceItem,
+  StructuredSummary,
 } from '@/types';
 
 interface RawFolderDoc {
@@ -43,10 +48,44 @@ interface RawAttachmentDoc {
   title: string;
   caption?: string;
   fileId?: string;
+  r2Key?: string;
   externalUrl?: string;
   mimeType?: string;
   sizeBytes?: number;
   createdAt?: Date | string;
+}
+
+interface RawRecallCardDoc {
+  id: string;
+  question: string;
+  answer: string;
+  confidence?: RecallCardItem['confidence'];
+  lastReviewedAt?: Date | string | null;
+}
+
+interface RawInboxItemDoc {
+  _id: unknown;
+  clientId: string;
+  userId: unknown;
+  kind?: InboxItemKind;
+  content?: string;
+  url?: string;
+  attachmentId?: string | null;
+  inlineThumbnail?: string;
+  status?: InboxItemStatus;
+  convertedReportClientId?: string | null;
+  isDeleted?: boolean;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}
+
+interface RawStructuredSummaryDoc {
+  tldr?: string;
+  keyPoints?: string[];
+  keyTerms?: Array<{ term: string; meaning: string }>;
+  actionableTakeaway?: string;
+  style?: StructuredSummary['style'];
+  updatedAt?: Date | string;
 }
 
 interface RawReportDoc {
@@ -56,6 +95,7 @@ interface RawReportDoc {
   folderId?: string | null;
   title: string;
   summary?: string;
+  structuredSummary?: RawStructuredSummaryDoc | null;
   tags?: string[];
   status?: ReportItem['status'];
   contentJson?: unknown;
@@ -63,6 +103,10 @@ interface RawReportDoc {
   references?: RawReferenceDoc[];
   notes?: RawNoteDoc[];
   attachments?: RawAttachmentDoc[];
+  recallCards?: RawRecallCardDoc[];
+  lastReviewedAt?: Date | string | null;
+  personalDecision?: string;
+  relatedReportIds?: string[];
   version?: number;
   isDeleted?: boolean;
   createdAt?: Date | string;
@@ -103,6 +147,24 @@ export function serializeReport(doc: RawReportDoc): ReportItem {
     folderId: doc.folderId ?? null,
     title: doc.title,
     summary: doc.summary ?? '',
+    structuredSummary:
+      doc.structuredSummary && doc.structuredSummary.tldr
+        ? {
+            tldr: doc.structuredSummary.tldr,
+            keyPoints: Array.isArray(doc.structuredSummary.keyPoints)
+              ? doc.structuredSummary.keyPoints
+              : [],
+            keyTerms: Array.isArray(doc.structuredSummary.keyTerms)
+              ? doc.structuredSummary.keyTerms.map((t) => ({
+                  term: t.term,
+                  meaning: t.meaning,
+                }))
+              : [],
+            actionableTakeaway: doc.structuredSummary.actionableTakeaway ?? '',
+            style: doc.structuredSummary.style,
+            updatedAt: toIsoString(doc.structuredSummary.updatedAt),
+          }
+        : null,
     tags: Array.isArray(doc.tags) ? doc.tags : [],
     status: doc.status ?? 'new',
     contentJson: doc.contentJson ?? null,
@@ -134,13 +196,51 @@ export function serializeReport(doc: RawReportDoc): ReportItem {
           title: att.title,
           caption: att.caption ?? '',
           fileId: att.fileId,
+          r2Key: att.r2Key,
           externalUrl: att.externalUrl,
           mimeType: att.mimeType,
           sizeBytes: att.sizeBytes,
           createdAt: toIsoString(att.createdAt),
         }))
       : [],
+    recallCards: Array.isArray(doc.recallCards)
+      ? doc.recallCards.map((card) => ({
+          id: card.id,
+          question: card.question,
+          answer: card.answer,
+          confidence: card.confidence,
+          lastReviewedAt: card.lastReviewedAt
+            ? toIsoString(card.lastReviewedAt)
+            : null,
+        }))
+      : [],
+    lastReviewedAt: doc.lastReviewedAt ? toIsoString(doc.lastReviewedAt) : null,
+    personalDecision: doc.personalDecision ?? '',
+    relatedReportIds: Array.isArray(doc.relatedReportIds)
+      ? doc.relatedReportIds.map((id) => String(id)).filter(Boolean)
+      : [],
     version: typeof doc.version === 'number' ? doc.version : 1,
+    isDeleted: Boolean(doc.isDeleted),
+    createdAt: toIsoString(doc.createdAt),
+    updatedAt: toIsoString(doc.updatedAt),
+  };
+}
+
+/**
+ * Serializes an InboxItem Mongoose document or lean record for API/Client consumption.
+ */
+export function serializeInboxItem(doc: RawInboxItemDoc): InboxItem {
+  return {
+    _id: String(doc._id),
+    clientId: doc.clientId,
+    userId: String(doc.userId),
+    kind: doc.kind ?? 'thought',
+    content: doc.content ?? '',
+    url: doc.url ?? '',
+    attachmentId: doc.attachmentId ?? null,
+    inlineThumbnail: doc.inlineThumbnail ?? '',
+    status: doc.status ?? 'open',
+    convertedReportClientId: doc.convertedReportClientId ?? null,
     isDeleted: Boolean(doc.isDeleted),
     createdAt: toIsoString(doc.createdAt),
     updatedAt: toIsoString(doc.updatedAt),

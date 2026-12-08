@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: var(--font-ibm-arabic), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 :root {
@@ -345,6 +345,20 @@ a {
 
 .dark .research-prose tr:nth-child(even) td {
   background-color: rgba(255, 255, 255, 0.025);
+}
+
+/* Active Speaking Paragraph Highlight (Phase 7 Non-Blocking Audio Reader) */
+.research-prose > [data-speaking="true"] {
+  border-inline-start: 4px solid var(--accent);
+  background-color: rgba(15, 118, 110, 0.08);
+  padding-inline-start: 0.75rem;
+  border-radius: 0.5rem;
+  scroll-margin-top: 6.5rem;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.dark .research-prose > [data-speaking="true"] {
+  background-color: rgba(20, 184, 166, 0.14);
 }
 
 /* TipTap Empty Editor Placeholder */

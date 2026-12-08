@@ -29,6 +29,7 @@ import {
   collectInlineAttachmentIds,
   splitReportIntoSections,
 } from '@/lib/export/section-splitter';
+import { estimateExportPageCount } from '@/lib/files/export-serializers';
 import { extractTocHeadings, type TipTapNode } from '@/lib/tiptap-utils';
 import type { FolderItem, ReportItem } from '@/types';
 
@@ -242,6 +243,11 @@ export function ExportStudioModal({
     [activeBodyDoc]
   );
 
+  const estimatedPages = useMemo(
+    () => estimateExportPageCount(report, activeBodyDoc),
+    [report, activeBodyDoc]
+  );
+
   const handlePrint = useCallback(async () => {
     if (hasEmptySectionSelection || isPreparingPrint) return;
 
@@ -304,7 +310,7 @@ export function ExportStudioModal({
         open={open}
         onClose={onClose}
         title="استوديو تصدير التقرير إلى PDF"
-        badge="A4 متجه • 100% أوفلاين"
+        badge={`A4 متجه • ~${estimatedPages} صفحة تقريبًا`}
         maxWidthClass="sm:max-w-5xl"
       >
         <div className="flex min-h-0 flex-1 flex-col">
@@ -363,6 +369,26 @@ export function ExportStudioModal({
                 </div>
 
                 {/* Selection Excerpt Banner */}
+                {mode === 'full' && estimatedPages >= 8 && sections.length >= 2 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/85 p-3 text-xs text-amber-950 dark:border-amber-800/50 dark:bg-amber-950/35 dark:text-amber-100">
+                    <span>
+                      التقرير طويل (~{estimatedPages} صفحة تقريباً). يمكنك تصدير فصول معينة فقط لتخفيف الحجم.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('sections');
+                        if (selectedSectionIds.length === 0) {
+                          setSelectedSectionIds(sections.slice(0, 2).map((s) => s.id));
+                        }
+                      }}
+                      className="min-h-11 rounded-lg bg-white px-3 text-xs font-bold text-[#0F766E] shadow-xs dark:bg-[#12151C] dark:text-[#14B8A6]"
+                    >
+                      تحديد فصول معينة فقط
+                    </button>
+                  </div>
+                )}
+
                 {mode === 'selection' && selectionDoc && (
                   <div className="rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/5 p-3 dark:border-[#14B8A6]/30 dark:bg-[#14B8A6]/10">
                     <p className="text-xs font-bold text-[#0F766E] dark:text-[#14B8A6]">

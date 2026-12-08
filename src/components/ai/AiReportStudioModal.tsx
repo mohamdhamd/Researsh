@@ -45,6 +45,14 @@ import {
   saveMasterPrompt,
 } from '@/lib/ai-prompt-template';
 import {
+  readTextFileSafely,
+  TEXT_FILE_INPUT_ACCEPT,
+} from '@/lib/files/read-text-file';
+import {
+  chunkLargeTextForAi,
+  LARGE_TEXT_CHUNK_THRESHOLD_CHARS,
+} from '@/lib/files/smart-text-importer';
+import {
   type ConvertedReportPayload,
   convertImportToReportPayload,
 } from '@/lib/import-to-tiptap';
@@ -90,6 +98,8 @@ export interface AiReportStudioModalProps {
   folders: FolderItem[];
   existingReportTitle?: string;
   existingReferences?: ReportReferenceItem[];
+  initialRawText?: string;
+  defaultStep?: 1 | 2 | 3;
   onClose: () => void;
   onConfirmCreate?: (
     payload: ConvertedReportPayload & { folderId: string | null }
@@ -103,6 +113,8 @@ export function AiReportStudioModal({
   folders,
   existingReportTitle,
   existingReferences = [],
+  initialRawText,
+  defaultStep = 1,
   onClose,
   onConfirmCreate,
   onConfirmAppend,
@@ -130,6 +142,7 @@ export function AiReportStudioModal({
   const [customChatbotUrl, setCustomChatbotUrl] = useState('');
   const [promptCopied, setPromptCopied] = useState(false);
   const [justOpenedBot, setJustOpenedBot] = useState(false);
+  const [activeChunkIdx, setActiveChunkIdx] = useState(0);
 
   // Tab 2: JSON Importer & Doctor state
   const [rawJson, setRawJson] = useState('');
@@ -145,7 +158,10 @@ export function AiReportStudioModal({
   // Load persisted prompt & chatbot settings on open
   useEffect(() => {
     if (!open) return;
-    setStep(1);
+    setStep(defaultStep);
+    if (initialRawText !== undefined) {
+      setRawText(initialRawText);
+    }
     setPromptCopied(false);
     setJustOpenedBot(false);
     setRepairCopied(false);
@@ -157,17 +173,40 @@ export function AiReportStudioModal({
     const botPrefs = loadChatbotPreferences();
     setChatbotId(botPrefs.providerId);
     setCustomChatbotUrl(botPrefs.customUrl);
-  }, [open]);
+  }, [open, defaultStep, initialRawText]);
+
+  const textChunks = useMemo(
+    () =>
+      rawText.length > LARGE_TEXT_CHUNK_THRESHOLD_CHARS
+        ? chunkLargeTextForAi(rawText)
+        : [],
+    [rawText]
+  );
+
+  const safeChunkIndex =
+    textChunks.length > 0 ? Math.min(activeChunkIdx, textChunks.length - 1) : 0;
+
+  useEffect(() => {
+    setActiveChunkIdx(0);
+  }, [rawText]);
+
+  const effectivePromptRawText = useMemo(() => {
+    if (textChunks.length > 1) {
+      const chunk = textChunks[safeChunkIndex];
+      return `[${chunk.label}]\n\n${chunk.text}`;
+    }
+    return rawText;
+  }, [textChunks, safeChunkIndex, rawText]);
 
   const compiledPrompt = useMemo(
     () =>
       compileMasterPrompt({
         template: masterTemplate,
-        rawText,
+        rawText: effectivePromptRawText,
         detailLevel,
         extras,
       }),
-    [masterTemplate, rawText, detailLevel, extras]
+    [masterTemplate, effectivePromptRawText, detailLevel, extras]
   );
 
   const chatbotTarget = useMemo(
@@ -303,11 +342,14 @@ export function AiReportStudioModal({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      setRawJson(text);
-      showToast(`تم قراءة الملف «${file.name}».`, 'success');
-    } catch {
-      showToast('تعذر قراءة الملف المختار.', 'error');
+      const res = await readTextFileSafely(file);
+      setRawJson(res.text);
+      showToast(`تم قراءة الملف «${res.fileName}» (${res.detectedEncoding}).`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'تعذر قراءة الملف المختار.',
+        'error'
+      );
     } finally {
       e.target.value = '';
     }
@@ -487,6 +529,45 @@ export function AiReportStudioModal({
                 className="w-full rounded-xl border border-[#D1D5DB] bg-[#F9FAFB] p-3.5 text-base leading-relaxed text-[#111827] outline-none focus:border-[#0F766E] focus:bg-white dark:border-[#2E3545] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:focus:bg-[#12151C]"
               />
             </div>
+
+            {/* Automatic Large-Text Smart Chunker for AI Handoff */}
+            {textChunks.length > 1 && (
+              <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50/85 p-3.5 dark:border-amber-800/50 dark:bg-amber-950/35">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-amber-950 dark:text-amber-100">
+                    النص كبير — مقسّم أوتوماتيك إلى {textChunks.length} أجزاء ليتسع في الشات:
+                  </p>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-amber-900 dark:bg-[#12151C] dark:text-amber-200">
+                    {textChunks[safeChunkIndex]?.label} (
+                    {textChunks[safeChunkIndex]?.wordCount.toLocaleString('ar-EG')} كلمة)
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {textChunks.map((chunk) => {
+                    const selected = chunk.index === safeChunkIndex;
+                    return (
+                      <button
+                        key={chunk.index}
+                        type="button"
+                        onClick={() => setActiveChunkIdx(chunk.index)}
+                        className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                          selected
+                            ? 'border-[#0F766E] bg-[#0F766E] text-white dark:border-[#14B8A6] dark:bg-[#14B8A6] dark:text-[#0B0D11]'
+                            : 'border-amber-200 bg-white text-[#374151] hover:bg-amber-100/50 dark:border-amber-800/50 dark:bg-[#12151C] dark:text-[#D1D5DB]'
+                        }`}
+                      >
+                        الجزء {chunk.index + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+                  انسخ البرومبت لكل جزء بالترتيب — احفظ الجزء 1 كـ تقرير جديد، ثم ألحق الأجزاء التالية بنفس التقرير عبر «إضافة أجزاء بالـ AI».
+                </p>
+              </div>
+            )}
 
             {/* Detail Level + Optional Feature Pills */}
             <div className="space-y-3 rounded-2xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 dark:border-[#262B38] dark:bg-[#1A1E28]/70">
@@ -767,10 +848,10 @@ export function AiReportStudioModal({
 
               <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#111827] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6]">
                 <Upload className="h-4 w-4" />
-                <span>رفع ملف .json</span>
+                <span>رفع ملف .txt / .json</span>
                 <input
                   type="file"
-                  accept=".json,application/json,text/plain"
+                  accept={TEXT_FILE_INPUT_ACCEPT}
                   onChange={handleFileUpload}
                   className="sr-only"
                 />
@@ -1003,13 +1084,14 @@ export function AiReportStudioModal({
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0F766E]/10 px-2.5 py-1 text-xs font-bold text-[#0F766E] dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]">
                   {mode === 'append' ? 'إضافة للتقرير الحالي' : 'تقرير جديد'}
                 </span>
-                {mode === 'append' && (
-                  <span className="text-xs font-semibold tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
-                    +{convertedPayload.appendedBlocks.length} بلوك • +
-                    {convertedPayload.addedReferences.length} مصدر • +
-                    {convertedPayload.notes.length} ملاحظة
-                  </span>
-                )}
+                <span className="text-xs font-semibold tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
+                  {mode === 'append'
+                    ? `+${convertedPayload.appendedBlocks.length} بلوك • +${convertedPayload.addedReferences.length} مصدر • +${convertedPayload.notes.length} ملاحظة`
+                    : `${convertedPayload.references.length} مصدر • ${convertedPayload.notes.length} ملاحظة`}
+                  {convertedPayload.recallCards.length > 0
+                    ? ` • ${convertedPayload.recallCards.length} بطاقة استرجاع`
+                    : ''}
+                </span>
               </div>
 
               {mode === 'create' && (

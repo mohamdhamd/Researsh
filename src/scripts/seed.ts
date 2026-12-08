@@ -4,7 +4,7 @@ import { INITIAL_REPORTS } from '../data/initial-reports';
 import { connectToDatabase } from '../lib/mongodb';
 import { FolderModel } from '../models/Folder';
 import { ReportModel } from '../models/Report';
-import { UserModel } from '../models/User';
+import { ensureUserSparseIndexes, UserModel } from '../models/User';
 
 async function runSeed() {
   if (!process.env.MONGODB_URI) {
@@ -12,26 +12,35 @@ async function runSeed() {
   }
 
   await connectToDatabase();
+  await ensureUserSparseIndexes();
 
   const seedEmail = (
     process.env.SEED_USER_EMAIL ?? 'researcher@example.com'
   )
     .trim()
     .toLowerCase();
+  const seedUsername = (
+    process.env.SEED_USER_USERNAME ?? 'researcher'
+  )
+    .trim()
+    .toLowerCase();
   const seedPassword = process.env.SEED_USER_PASSWORD ?? 'Research123!';
   const seedName = process.env.SEED_USER_NAME ?? 'باحث افتراضي';
 
-  let user = await UserModel.findOne({ email: seedEmail });
+  let user = await UserModel.findOne({
+    $or: [{ username: seedUsername }, { email: seedEmail }],
+  });
   if (!user) {
     const passwordHash = await bcrypt.hash(seedPassword, 10);
     user = await UserModel.create({
+      username: seedUsername,
       name: seedName,
       email: seedEmail,
       passwordHash,
     });
-    console.log(`Created seed user: ${seedEmail}`);
+    console.log(`Created seed user: ${seedUsername} (${seedEmail})`);
   } else {
-    console.log(`Using existing user: ${seedEmail}`);
+    console.log(`Using existing user: ${user.username || seedEmail}`);
   }
 
   const defaultFolderClientId = 'seed-folder-livestock';

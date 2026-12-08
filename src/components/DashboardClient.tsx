@@ -6,8 +6,10 @@ import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   Bookmark,
+  Brain,
   ExternalLink,
   FileText,
+  FileUp,
   FolderOpen,
   Loader2,
   Plus,
@@ -20,6 +22,8 @@ import {
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
 import { AiReportStudioModal } from '@/components/ai/AiReportStudioModal';
+import { ReviewReminderStrip } from '@/components/dashboard/ReviewReminderStrip';
+import { ImportFileModal } from '@/components/files/ImportFileModal';
 import type { ConvertedReportPayload } from '@/lib/import-to-tiptap';
 import {
   createReportLocalFirst,
@@ -30,11 +34,12 @@ import {
   useLiveUserReports,
 } from '@/lib/offline/repository';
 import { formatArabicDate, REPORT_STATUS_META } from '@/lib/report-constants';
-import type { FolderItem, ReportItem, ReportStatus } from '@/types';
+import type { FolderItem, InboxItem, ReportItem, ReportStatus } from '@/types';
 
 interface DashboardClientProps {
   initialFolders: FolderItem[];
   initialReports: ReportItem[];
+  initialInboxItems?: InboxItem[];
   dbError: string | null;
   initialFolderId?: string;
   initialStatus?: string;
@@ -44,6 +49,7 @@ interface DashboardClientProps {
 export function DashboardClient({
   initialFolders,
   initialReports,
+  initialInboxItems = [],
   dbError,
   initialFolderId = 'all',
   initialStatus = 'all',
@@ -53,10 +59,20 @@ export function DashboardClient({
   const { user, isOnline, showToast } = useAppContext();
 
   useEffect(() => {
-    if (user?.id && (initialFolders.length > 0 || initialReports.length > 0)) {
-      void hydrateWorkspaceIntoDexie(user.id, initialFolders, initialReports);
+    if (
+      user?.id &&
+      (initialFolders.length > 0 ||
+        initialReports.length > 0 ||
+        initialInboxItems.length > 0)
+    ) {
+      void hydrateWorkspaceIntoDexie(
+        user.id,
+        initialFolders,
+        initialReports,
+        initialInboxItems
+      );
     }
-  }, [user?.id, initialFolders, initialReports]);
+  }, [user?.id, initialFolders, initialReports, initialInboxItems]);
 
   const { folders } = useLiveUserFolders(user?.id, initialFolders);
   const { reports } = useLiveUserReports(user?.id, initialReports);
@@ -66,6 +82,8 @@ export function DashboardClient({
   const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [fileImportModalOpen, setFileImportModalOpen] = useState(false);
+  const [aiPrefillText, setAiPrefillText] = useState<string | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<ReportItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -174,6 +192,7 @@ export function DashboardClient({
         userId: user.id,
         title: payload.title,
         summary: payload.summary,
+        structuredSummary: payload.structuredSummary ?? null,
         tags: payload.tags,
         status: payload.status,
         folderId: payload.folderId,
@@ -182,6 +201,8 @@ export function DashboardClient({
         references: payload.references,
         notes: payload.notes,
         attachments: payload.attachments,
+        recallCards: payload.recallCards,
+        personalDecision: payload.personalDecision ?? '',
       });
 
       setImportModalOpen(false);
@@ -239,7 +260,18 @@ export function DashboardClient({
           </Link>
           <button
             type="button"
-            onClick={() => setImportModalOpen(true)}
+            onClick={() => setFileImportModalOpen(true)}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 text-sm font-medium text-[#111827] transition-colors hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#12151C] dark:text-[#F3F4F6] dark:hover:bg-[#1A1E28]"
+          >
+            <FileUp className="h-4 w-4 shrink-0 text-[#0F766E] dark:text-[#14B8A6]" />
+            <span>استيراد ملف (.txt / .json)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAiPrefillText(undefined);
+              setImportModalOpen(true);
+            }}
             className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/10 px-4 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
           >
             <Sparkles className="h-4 w-4 shrink-0" />
@@ -316,6 +348,9 @@ export function DashboardClient({
           </p>
         </div>
       </section>
+
+      {/* 7-Day Active Recall Reminder Strip */}
+      <ReviewReminderStrip reports={reports} />
 
       {/* Search & Filters Bar */}
       <section className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 sm:p-4 dark:border-[#262B38] dark:bg-[#12151C]">
@@ -511,6 +546,12 @@ export function DashboardClient({
                         <StickyNote className="h-3.5 w-3.5" />
                         {report.notes.length} ملاحظة
                       </span>
+                      {(report.recallCards?.length ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                          <Brain className="h-3.5 w-3.5" />
+                          {report.recallCards.length} بطاقة
+                        </span>
+                      )}
                     </div>
                     <time className="tabular-nums">
                       {formatArabicDate(report.updatedAt)}
@@ -621,8 +662,25 @@ export function DashboardClient({
         open={importModalOpen}
         mode="create"
         folders={folders}
-        onClose={() => setImportModalOpen(false)}
+        initialRawText={aiPrefillText}
+        onClose={() => {
+          setImportModalOpen(false);
+          setAiPrefillText(undefined);
+        }}
         onConfirmCreate={handleImportCreate}
+      />
+
+      {/* Universal Client-Side File Importer (.txt, .json, .md) */}
+      <ImportFileModal
+        open={fileImportModalOpen}
+        mode="create"
+        folders={folders}
+        onClose={() => setFileImportModalOpen(false)}
+        onConfirmCreate={handleImportCreate}
+        onHandoffToAiStudio={(raw) => {
+          setAiPrefillText(raw);
+          setImportModalOpen(true);
+        }}
       />
 
       {/* Soft Delete Confirmation Modal */}

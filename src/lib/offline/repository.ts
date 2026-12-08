@@ -4,16 +4,22 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   getOfflineDb,
   type LocalFolderRecord,
+  type LocalInboxRecord,
   type LocalReportRecord,
 } from '@/lib/offline/db';
 import { scheduleDebouncedSync } from '@/lib/offline/sync-engine';
 import type {
   FolderItem,
+  InboxItem,
+  InboxItemKind,
+  InboxItemStatus,
+  RecallCardItem,
   ReportAttachmentItem,
   ReportItem,
   ReportNoteItem,
   ReportReferenceItem,
   ReportStatus,
+  StructuredSummary,
 } from '@/types';
 
 function createLocalUuid(): string {
@@ -28,7 +34,7 @@ function createLocalUuid(): string {
 
 async function enqueueOrCoalesce(params: {
   userId: string;
-  entityType: 'report' | 'folder';
+  entityType: 'report' | 'folder' | 'inbox';
   clientId: string;
   operation: 'upsert' | 'delete';
   payload: Record<string, unknown>;
@@ -84,47 +90,76 @@ async function enqueueOrCoalesce(params: {
 export async function hydrateWorkspaceIntoDexie(
   userId: string,
   folders: FolderItem[],
-  reports: ReportItem[]
+  reports: ReportItem[],
+  inboxItems: InboxItem[] = []
 ): Promise<void> {
   if (typeof window === 'undefined' || !userId) return;
-  if (folders.length === 0 && reports.length === 0) return;
+  if (folders.length === 0 && reports.length === 0 && inboxItems.length === 0) {
+    return;
+  }
 
   const db = getOfflineDb();
-  await db.transaction('rw', db.folders, db.reports, db.syncQueue, async () => {
-    const queued = await db.syncQueue
-      .where('userId')
-      .equals(userId)
-      .toArray();
-    const pendingFolders = new Set(
-      queued.filter((q) => q.entityType === 'folder').map((q) => q.clientId)
-    );
-    const pendingReports = new Set(
-      queued.filter((q) => q.entityType === 'report').map((q) => q.clientId)
-    );
+  await db.transaction(
+    'rw',
+    db.folders,
+    db.reports,
+    db.inboxItems,
+    db.syncQueue,
+    async () => {
+      const queued = await db.syncQueue
+        .where('userId')
+        .equals(userId)
+        .toArray();
+      const pendingFolders = new Set(
+        queued.filter((q) => q.entityType === 'folder').map((q) => q.clientId)
+      );
+      const pendingReports = new Set(
+        queued.filter((q) => q.entityType === 'report').map((q) => q.clientId)
+      );
+      const pendingInbox = new Set(
+        queued.filter((q) => q.entityType === 'inbox').map((q) => q.clientId)
+      );
 
-    const safeFolders: LocalFolderRecord[] = folders
-      .filter((f) => !pendingFolders.has(f.clientId))
-      .map((f) => ({
-        ...f,
-        syncStatus: 'synced',
-        baseUpdatedAt: f.updatedAt,
-      }));
-    if (safeFolders.length > 0) {
-      await db.folders.bulkPut(safeFolders);
-    }
+      const safeFolders: LocalFolderRecord[] = folders
+        .filter((f) => !pendingFolders.has(f.clientId))
+        .map((f) => ({
+          ...f,
+          syncStatus: 'synced',
+          baseUpdatedAt: f.updatedAt,
+        }));
+      if (safeFolders.length > 0) {
+        await db.folders.bulkPut(safeFolders);
+      }
 
-    const safeReports: LocalReportRecord[] = reports
-      .filter((r) => !pendingReports.has(r.clientId))
-      .map((r) => ({
-        ...r,
-        attachments: r.attachments ?? [],
-        syncStatus: 'synced',
-        baseUpdatedAt: r.updatedAt,
-      }));
-    if (safeReports.length > 0) {
-      await db.reports.bulkPut(safeReports);
+      const safeReports: LocalReportRecord[] = reports
+        .filter((r) => !pendingReports.has(r.clientId))
+        .map((r) => ({
+          ...r,
+          structuredSummary: r.structuredSummary ?? null,
+          attachments: r.attachments ?? [],
+          recallCards: r.recallCards ?? [],
+          lastReviewedAt: r.lastReviewedAt ?? null,
+          personalDecision: r.personalDecision ?? '',
+          relatedReportIds: r.relatedReportIds ?? [],
+          syncStatus: 'synced',
+          baseUpdatedAt: r.updatedAt,
+        }));
+      if (safeReports.length > 0) {
+        await db.reports.bulkPut(safeReports);
+      }
+
+      const safeInbox: LocalInboxRecord[] = inboxItems
+        .filter((item) => !pendingInbox.has(item.clientId))
+        .map((item) => ({
+          ...item,
+          syncStatus: 'synced',
+          baseUpdatedAt: item.updatedAt,
+        }));
+      if (safeInbox.length > 0) {
+        await db.inboxItems.bulkPut(safeInbox);
+      }
     }
-  });
+  );
 }
 
 export async function hydrateSingleReportIntoDexie(
@@ -232,7 +267,12 @@ export function matchesOfflineSearch(
   report: Pick<
     ReportItem,
     'title' | 'summary' | 'tags' | 'plainText' | 'references' | 'notes'
-  > & { attachments?: ReportAttachmentItem[] },
+  > & {
+    attachments?: ReportAttachmentItem[];
+    personalDecision?: string;
+    recallCards?: RecallCardItem[];
+    structuredSummary?: StructuredSummary | null;
+  },
   rawQuery: string
 ): boolean {
   const q = rawQuery.trim().toLowerCase();
@@ -247,15 +287,31 @@ export function matchesOfflineSearch(
   const attText = (report.attachments ?? [])
     .map((a) => `${a.title} ${a.caption ?? ''}`)
     .join(' ');
+  const recallText = (report.recallCards ?? [])
+    .map((c) => `${c.question} ${c.answer}`)
+    .join(' ');
+  const structuredText = report.structuredSummary
+    ? [
+        report.structuredSummary.tldr,
+        ...(report.structuredSummary.keyPoints ?? []),
+        ...(report.structuredSummary.keyTerms ?? []).map(
+          (t) => `${t.term} ${t.meaning}`
+        ),
+        report.structuredSummary.actionableTakeaway ?? '',
+      ].join(' ')
+    : '';
 
   const haystack = [
     report.title,
     report.summary,
+    structuredText,
     report.tags.join(' '),
     report.plainText,
+    report.personalDecision ?? '',
     refText,
     noteText,
     attText,
+    recallText,
   ]
     .join(' ')
     .toLowerCase();
@@ -405,6 +461,7 @@ export async function createReportLocalFirst(params: {
   folderId?: string | null;
   title: string;
   summary?: string;
+  structuredSummary?: StructuredSummary | null;
   tags?: string[];
   status?: ReportStatus;
   contentJson?: unknown;
@@ -412,6 +469,10 @@ export async function createReportLocalFirst(params: {
   references?: ReportReferenceItem[];
   notes?: ReportNoteItem[];
   attachments?: ReportAttachmentItem[];
+  recallCards?: RecallCardItem[];
+  lastReviewedAt?: string | null;
+  personalDecision?: string;
+  relatedReportIds?: string[];
 }): Promise<LocalReportRecord> {
   const db = getOfflineDb();
   const clientId = createLocalUuid();
@@ -426,7 +487,10 @@ export async function createReportLocalFirst(params: {
     userId: params.userId,
     folderId: params.folderId ?? null,
     title: params.title.trim(),
-    summary: (params.summary ?? '').trim(),
+    summary:
+      (params.summary ?? '').trim() ||
+      (params.structuredSummary?.tldr ?? '').trim(),
+    structuredSummary: params.structuredSummary ?? null,
     tags: uniqueTags,
     status: params.status ?? 'new',
     contentJson: params.contentJson ?? null,
@@ -434,6 +498,12 @@ export async function createReportLocalFirst(params: {
     references: params.references ?? [],
     notes: params.notes ?? [],
     attachments: params.attachments ?? [],
+    recallCards: params.recallCards ?? [],
+    lastReviewedAt: params.lastReviewedAt ?? null,
+    personalDecision: (params.personalDecision ?? '').trim(),
+    relatedReportIds: Array.from(
+      new Set((params.relatedReportIds ?? []).map((id) => id.trim()).filter(Boolean))
+    ),
     version: 1,
     isDeleted: false,
     createdAt: now,
@@ -452,6 +522,7 @@ export async function createReportLocalFirst(params: {
       folderId: record.folderId,
       title: record.title,
       summary: record.summary,
+      structuredSummary: record.structuredSummary,
       tags: record.tags,
       status: record.status,
       contentJson: record.contentJson,
@@ -459,6 +530,10 @@ export async function createReportLocalFirst(params: {
       references: record.references,
       notes: record.notes,
       attachments: record.attachments,
+      recallCards: record.recallCards,
+      lastReviewedAt: record.lastReviewedAt,
+      personalDecision: record.personalDecision,
+      relatedReportIds: record.relatedReportIds,
       baseUpdatedAt: null,
     },
   });
@@ -474,6 +549,7 @@ export async function patchReportLocalFirst(params: {
     folderId: string | null;
     title: string;
     summary: string;
+    structuredSummary: StructuredSummary | null;
     tags: string[];
     status: ReportStatus;
     contentJson: unknown;
@@ -481,6 +557,10 @@ export async function patchReportLocalFirst(params: {
     references: ReportReferenceItem[];
     notes: ReportNoteItem[];
     attachments: ReportAttachmentItem[];
+    recallCards: RecallCardItem[];
+    lastReviewedAt: string | null;
+    personalDecision: string;
+    relatedReportIds: string[];
   }>;
 }): Promise<LocalReportRecord | null> {
   const db = getOfflineDb();
@@ -500,6 +580,29 @@ export async function patchReportLocalFirst(params: {
       ? Array.from(new Set(params.patch.tags.map((t) => t.trim()).filter(Boolean)))
       : existing.tags;
 
+  const cleanRelatedIds =
+    params.patch.relatedReportIds !== undefined
+      ? Array.from(
+          new Set(
+            params.patch.relatedReportIds
+              .map((rid) => rid.trim())
+              .filter((rid) => Boolean(rid) && rid !== existing.clientId)
+          )
+        )
+      : existing.relatedReportIds ?? [];
+
+  const nextStructuredSummary =
+    params.patch.structuredSummary !== undefined
+      ? params.patch.structuredSummary
+      : existing.structuredSummary ?? null;
+
+  const nextSummary =
+    params.patch.summary !== undefined
+      ? params.patch.summary
+      : params.patch.structuredSummary && params.patch.structuredSummary.tldr
+      ? params.patch.structuredSummary.tldr
+      : existing.summary;
+
   const updated: LocalReportRecord = {
     ...existing,
     ...(params.patch.folderId !== undefined
@@ -508,9 +611,8 @@ export async function patchReportLocalFirst(params: {
     ...(params.patch.title !== undefined
       ? { title: params.patch.title.trim() }
       : {}),
-    ...(params.patch.summary !== undefined
-      ? { summary: params.patch.summary }
-      : {}),
+    summary: nextSummary,
+    structuredSummary: nextStructuredSummary,
     tags: cleanTags,
     ...(params.patch.status !== undefined
       ? { status: params.patch.status }
@@ -530,6 +632,16 @@ export async function patchReportLocalFirst(params: {
     ...(params.patch.attachments !== undefined
       ? { attachments: params.patch.attachments }
       : {}),
+    ...(params.patch.recallCards !== undefined
+      ? { recallCards: params.patch.recallCards }
+      : { recallCards: existing.recallCards ?? [] }),
+    ...(params.patch.lastReviewedAt !== undefined
+      ? { lastReviewedAt: params.patch.lastReviewedAt }
+      : { lastReviewedAt: existing.lastReviewedAt ?? null }),
+    ...(params.patch.personalDecision !== undefined
+      ? { personalDecision: params.patch.personalDecision }
+      : { personalDecision: existing.personalDecision ?? '' }),
+    relatedReportIds: cleanRelatedIds,
     version: existing.version + 1,
     updatedAt: now,
     syncStatus: 'pending',
@@ -546,6 +658,7 @@ export async function patchReportLocalFirst(params: {
       folderId: updated.folderId,
       title: updated.title,
       summary: updated.summary,
+      structuredSummary: updated.structuredSummary ?? null,
       tags: updated.tags,
       status: updated.status,
       contentJson: updated.contentJson,
@@ -553,6 +666,10 @@ export async function patchReportLocalFirst(params: {
       references: updated.references,
       notes: updated.notes,
       attachments: updated.attachments ?? [],
+      recallCards: updated.recallCards ?? [],
+      lastReviewedAt: updated.lastReviewedAt ?? null,
+      personalDecision: updated.personalDecision ?? '',
+      relatedReportIds: updated.relatedReportIds ?? [],
       baseUpdatedAt,
     },
   });
@@ -604,22 +721,289 @@ export async function getQueuedChangesCount(userId?: string): Promise<number> {
   }
 }
 
+/**
+ * Links two reports symmetrically (A <-> B) offline-first and queues both for sync.
+ */
+export async function linkReportsBidirectionalLocalFirst(params: {
+  userId: string;
+  sourceClientId: string;
+  targetClientId: string;
+}): Promise<void> {
+  if (
+    !params.sourceClientId ||
+    !params.targetClientId ||
+    params.sourceClientId === params.targetClientId
+  ) {
+    return;
+  }
+
+  const db = getOfflineDb();
+  const [source, target] = await Promise.all([
+    db.reports.get(params.sourceClientId),
+    db.reports.get(params.targetClientId),
+  ]);
+
+  if (source && source.userId === params.userId && !source.isDeleted) {
+    const nextSourceRelated = Array.from(
+      new Set([...(source.relatedReportIds ?? []), params.targetClientId])
+    );
+    await patchReportLocalFirst({
+      userId: params.userId,
+      clientId: source.clientId,
+      patch: { relatedReportIds: nextSourceRelated },
+    });
+  }
+
+  if (target && target.userId === params.userId && !target.isDeleted) {
+    const nextTargetRelated = Array.from(
+      new Set([...(target.relatedReportIds ?? []), params.sourceClientId])
+    );
+    await patchReportLocalFirst({
+      userId: params.userId,
+      clientId: target.clientId,
+      patch: { relatedReportIds: nextTargetRelated },
+    });
+  }
+}
+
+/**
+ * Removes a bidirectional link cleanly between two reports offline-first.
+ */
+export async function unlinkReportsBidirectionalLocalFirst(params: {
+  userId: string;
+  sourceClientId: string;
+  targetClientId: string;
+}): Promise<void> {
+  if (!params.sourceClientId || !params.targetClientId) return;
+
+  const db = getOfflineDb();
+  const [source, target] = await Promise.all([
+    db.reports.get(params.sourceClientId),
+    db.reports.get(params.targetClientId),
+  ]);
+
+  if (source && source.userId === params.userId && !source.isDeleted) {
+    const filteredSource = (source.relatedReportIds ?? []).filter(
+      (id) => id !== params.targetClientId && id !== target?._id
+    );
+    await patchReportLocalFirst({
+      userId: params.userId,
+      clientId: source.clientId,
+      patch: { relatedReportIds: filteredSource },
+    });
+  }
+
+  if (target && target.userId === params.userId && !target.isDeleted) {
+    const filteredTarget = (target.relatedReportIds ?? []).filter(
+      (id) => id !== params.sourceClientId && id !== source?._id
+    );
+    await patchReportLocalFirst({
+      userId: params.userId,
+      clientId: target.clientId,
+      patch: { relatedReportIds: filteredTarget },
+    });
+  }
+}
+
+export function useLiveUserInboxItems(
+  userId: string | undefined,
+  initialItems: InboxItem[] = []
+): InboxItem[] {
+  const live = useLiveQuery(async () => {
+    if (!userId) return null;
+    const rows = await getOfflineDb()
+      .inboxItems.where('userId')
+      .equals(userId)
+      .filter((item) => !item.isDeleted)
+      .toArray();
+    rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return rows;
+  }, [userId]);
+
+  return live ?? initialItems;
+}
+
+export function useOpenInboxCount(userId: string | undefined): number {
+  const count = useLiveQuery(async () => {
+    if (!userId) return 0;
+    return await getOfflineDb()
+      .inboxItems.where('userId')
+      .equals(userId)
+      .filter((item) => !item.isDeleted && item.status === 'open')
+      .count();
+  }, [userId]);
+
+  return count ?? 0;
+}
+
+export async function createInboxItemLocalFirst(params: {
+  userId: string;
+  kind?: InboxItemKind;
+  content?: string;
+  url?: string;
+  attachmentId?: string | null;
+  inlineThumbnail?: string;
+}): Promise<LocalInboxRecord> {
+  const db = getOfflineDb();
+  const clientId = createLocalUuid();
+  const now = new Date().toISOString();
+
+  const record: LocalInboxRecord = {
+    _id: clientId,
+    clientId,
+    userId: params.userId,
+    kind: params.kind ?? (params.url ? 'link' : params.inlineThumbnail ? 'image' : 'thought'),
+    content: (params.content ?? '').trim(),
+    url: (params.url ?? '').trim(),
+    attachmentId: params.attachmentId ?? null,
+    inlineThumbnail: params.inlineThumbnail ?? '',
+    status: 'open',
+    convertedReportClientId: null,
+    isDeleted: false,
+    createdAt: now,
+    updatedAt: now,
+    syncStatus: 'pending',
+    baseUpdatedAt: null,
+  };
+
+  await db.inboxItems.put(record);
+  await enqueueOrCoalesce({
+    userId: params.userId,
+    entityType: 'inbox',
+    clientId,
+    operation: 'upsert',
+    payload: {
+      kind: record.kind,
+      content: record.content,
+      url: record.url,
+      attachmentId: record.attachmentId,
+      inlineThumbnail: record.inlineThumbnail,
+      status: record.status,
+      convertedReportClientId: record.convertedReportClientId,
+      isDeleted: false,
+    },
+  });
+
+  scheduleDebouncedSync(params.userId);
+  return record;
+}
+
+export async function patchInboxItemLocalFirst(params: {
+  userId: string;
+  clientId: string;
+  patch: Partial<{
+    kind: InboxItemKind;
+    content: string;
+    url: string;
+    attachmentId: string | null;
+    inlineThumbnail: string;
+    status: InboxItemStatus;
+    convertedReportClientId: string | null;
+  }>;
+}): Promise<LocalInboxRecord | null> {
+  const db = getOfflineDb();
+  const existing = await db.inboxItems.get(params.clientId);
+  if (!existing || existing.userId !== params.userId || existing.isDeleted) {
+    return null;
+  }
+
+  const now = new Date().toISOString();
+  const updated: LocalInboxRecord = {
+    ...existing,
+    ...(params.patch.kind !== undefined ? { kind: params.patch.kind } : {}),
+    ...(params.patch.content !== undefined
+      ? { content: params.patch.content.trim() }
+      : {}),
+    ...(params.patch.url !== undefined ? { url: params.patch.url.trim() } : {}),
+    ...(params.patch.attachmentId !== undefined
+      ? { attachmentId: params.patch.attachmentId }
+      : {}),
+    ...(params.patch.inlineThumbnail !== undefined
+      ? { inlineThumbnail: params.patch.inlineThumbnail }
+      : {}),
+    ...(params.patch.status !== undefined
+      ? { status: params.patch.status }
+      : {}),
+    ...(params.patch.convertedReportClientId !== undefined
+      ? { convertedReportClientId: params.patch.convertedReportClientId }
+      : {}),
+    updatedAt: now,
+    syncStatus: 'pending',
+  };
+
+  await db.inboxItems.put(updated);
+  await enqueueOrCoalesce({
+    userId: params.userId,
+    entityType: 'inbox',
+    clientId: params.clientId,
+    operation: 'upsert',
+    payload: {
+      kind: updated.kind,
+      content: updated.content,
+      url: updated.url,
+      attachmentId: updated.attachmentId,
+      inlineThumbnail: updated.inlineThumbnail,
+      status: updated.status,
+      convertedReportClientId: updated.convertedReportClientId,
+      isDeleted: false,
+    },
+  });
+
+  scheduleDebouncedSync(params.userId);
+  return updated;
+}
+
+export async function softDeleteInboxItemLocalFirst(params: {
+  userId: string;
+  clientId: string;
+}): Promise<void> {
+  const db = getOfflineDb();
+  const existing = await db.inboxItems.get(params.clientId);
+  if (!existing || existing.userId !== params.userId) return;
+
+  const now = new Date().toISOString();
+  await db.inboxItems.put({
+    ...existing,
+    isDeleted: true,
+    updatedAt: now,
+    syncStatus: 'pending',
+  });
+
+  await enqueueOrCoalesce({
+    userId: params.userId,
+    entityType: 'inbox',
+    clientId: params.clientId,
+    operation: 'delete',
+    payload: { isDeleted: true },
+  });
+
+  scheduleDebouncedSync(params.userId);
+}
+
 export async function clearSensitiveIndexedDbData(): Promise<void> {
   if (typeof window === 'undefined') return;
   const db = getOfflineDb();
   await db.transaction(
     'rw',
-    db.reports,
-    db.folders,
-    db.syncQueue,
-    db.meta,
-    db.mediaBlobs,
+    [
+      db.reports,
+      db.folders,
+      db.inboxItems,
+      db.syncQueue,
+      db.meta,
+      db.mediaBlobs,
+      db.audioSegments,
+      db.reportAudioFiles,
+    ],
     async () => {
       await db.reports.clear();
       await db.folders.clear();
+      await db.inboxItems.clear();
       await db.syncQueue.clear();
       await db.meta.clear();
       await db.mediaBlobs.clear();
+      await db.audioSegments.clear();
+      await db.reportAudioFiles.clear();
     }
   );
 }

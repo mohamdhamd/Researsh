@@ -14,13 +14,20 @@ export default async function HomePage({
   const params = await searchParams;
   const workspace = user
     ? await loadUserWorkspace(user.id)
-    : { folders: [], reports: [], dbConfigured: true, dbError: null };
+    : {
+        folders: [],
+        reports: [],
+        inboxItems: [],
+        dbConfigured: true,
+        dbError: null,
+      };
 
   return (
     <OfflineAuthGate>
       <DashboardClient
         initialFolders={workspace.folders}
         initialReports={workspace.reports}
+        initialInboxItems={workspace.inboxItems}
         dbError={workspace.dbError}
         initialFolderId={params.folderId ?? 'all'}
         initialStatus={params.status ?? 'all'}

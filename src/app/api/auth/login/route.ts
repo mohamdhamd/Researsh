@@ -22,20 +22,25 @@ export async function POST(request: Request) {
       return parsed.response;
     }
 
-    const normalizedEmail = parsed.data.email.trim().toLowerCase();
-    const existing = await UserModel.findOne({ email: normalizedEmail }).lean();
+    const cleanId = parsed.data.identifier.trim().toLowerCase();
+    const existing = await UserModel.findOne({
+      $or: [{ username: cleanId }, { email: cleanId }],
+    }).lean();
 
     if (!existing || !existing.passwordHash) {
       return NextResponse.json(
-        { error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.' },
+        { error: 'اسم المستخدم/البريد أو كلمة المرور غير صحيحة' },
         { status: 401 }
       );
     }
 
-    const valid = await bcrypt.compare(parsed.data.password, existing.passwordHash);
+    const valid = await bcrypt.compare(
+      parsed.data.password,
+      existing.passwordHash
+    );
     if (!valid) {
       return NextResponse.json(
-        { error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.' },
+        { error: 'اسم المستخدم/البريد أو كلمة المرور غير صحيحة' },
         { status: 401 }
       );
     }
@@ -43,7 +48,8 @@ export async function POST(request: Request) {
     const user: AuthUser = {
       id: String(existing._id),
       name: existing.name,
-      email: existing.email,
+      ...(existing.username ? { username: existing.username } : {}),
+      ...(existing.email ? { email: existing.email } : {}),
     };
 
     const token = await signSessionToken(user);

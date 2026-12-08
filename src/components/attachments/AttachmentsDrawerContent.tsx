@@ -10,6 +10,8 @@ import {
   Film,
   Image as ImageIcon,
   Loader2,
+  Music,
+  Play,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -22,11 +24,12 @@ import {
 } from '@/lib/offline/media-vault';
 import type { AttachmentKind, ReportAttachmentItem } from '@/types';
 
-type MediaFilter = 'all' | 'images' | 'pdfs' | 'videos';
+type MediaFilter = 'all' | 'images' | 'pdfs' | 'audio' | 'videos';
 
 const KIND_LABELS: Record<AttachmentKind, string> = {
   image: 'صورة مرفوعة',
   pdf: 'ملف PDF',
+  audio: 'ملف صوتي',
   image_link: 'رابط صورة',
   pdf_link: 'رابط PDF',
   video_link: 'فيديو',
@@ -66,6 +69,9 @@ export function AttachmentsDrawerContent({
       }
       if (filter === 'pdfs') {
         return att.kind === 'pdf' || att.kind === 'pdf_link';
+      }
+      if (filter === 'audio') {
+        return att.kind === 'audio';
       }
       if (filter === 'videos') {
         return att.kind === 'video_link';
@@ -162,7 +168,7 @@ export function AttachmentsDrawerContent({
           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#0D9488] dark:bg-[#14B8A6] dark:text-[#0B0D11]"
         >
           <Plus className="h-4 w-4" />
-          <span>إضافة صورة / PDF / فيديو</span>
+          <span>إضافة صورة / PDF / صوت / فيديو</span>
         </button>
 
         {uncachedBinaryAttachments.length > 0 && (
@@ -196,6 +202,7 @@ export function AttachmentsDrawerContent({
             { key: 'all', label: `الكل (${attachments.length})` },
             { key: 'images', label: 'صور' },
             { key: 'pdfs', label: 'PDF' },
+            { key: 'audio', label: 'صوتيات' },
             { key: 'videos', label: 'فيديوهات' },
           ] as const
         ).map((pill) => (
@@ -230,6 +237,7 @@ export function AttachmentsDrawerContent({
             const cachingPct = cachingMap[att.id];
             const isImage = att.kind === 'image' || att.kind === 'image_link';
             const isPdf = att.kind === 'pdf' || att.kind === 'pdf_link';
+            const isAudio = att.kind === 'audio';
             const isVideo = att.kind === 'video_link';
 
             return (
@@ -244,6 +252,8 @@ export function AttachmentsDrawerContent({
                         <ImageIcon className="h-5 w-5" />
                       ) : isPdf ? (
                         <FileText className="h-5 w-5" />
+                      ) : isAudio ? (
+                        <Music className="h-5 w-5" />
                       ) : (
                         <Film className="h-5 w-5" />
                       )}
@@ -268,6 +278,10 @@ export function AttachmentsDrawerContent({
                         {cached?.uploadStatus === 'pending_upload' ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900 dark:bg-amber-900/50 dark:text-amber-200">
                             بانتظار الرفع • جاهز أوفلاين ✓
+                          </span>
+                        ) : cached?.uploadStatus === 'local_only' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-sky-900 dark:bg-sky-900/50 dark:text-sky-200">
+                            محفوظ على جهازك فقط ✓
                           </span>
                         ) : cached ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-200">
@@ -327,8 +341,12 @@ export function AttachmentsDrawerContent({
                     onClick={() => onOpenViewer(att)}
                     className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 text-xs font-semibold text-white hover:bg-[#0D9488] dark:bg-[#14B8A6] dark:text-[#0B0D11]"
                   >
-                    <Eye className="h-4 w-4" />
-                    <span>عرض داخل التطبيق</span>
+                    {isAudio ? (
+                      <Play className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                    <span>{isAudio ? 'تشغيل الصوت' : 'عرض داخل التطبيق'}</span>
                   </button>
 
                   {!isVideo && !cached && (

@@ -6,13 +6,20 @@ import {
   parseValidatedBody,
   requireAuthAndDb,
 } from '@/lib/api-helpers';
-import { serializeFolder, serializeReport } from '@/lib/serializers';
 import {
+  serializeFolder,
+  serializeInboxItem,
+  serializeReport,
+} from '@/lib/serializers';
+import {
+  RecallCardSchema,
   ReportAttachmentSchema,
   ReportNoteSchema,
   ReportReferenceSchema,
+  StructuredSummaryRecordSchema,
 } from '@/lib/validators';
 import { FolderModel } from '@/models/Folder';
+import { InboxItemModel } from '@/models/InboxItem';
 import { ReportModel } from '@/models/Report';
 
 export const runtime = 'nodejs';
@@ -42,7 +49,8 @@ const SyncReportChangeSchema = z.object({
   payload: z.object({
     folderId: z.string().trim().max(120).nullable().optional(),
     title: z.string().trim().max(300).optional(),
-    summary: z.string().trim().max(1500).optional(),
+    summary: z.string().trim().max(3000).optional(),
+    structuredSummary: StructuredSummaryRecordSchema.optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
     status: z.enum(['new', 'studying', 'completed']).optional(),
     contentJson: z.unknown().optional(),
@@ -50,6 +58,30 @@ const SyncReportChangeSchema = z.object({
     references: z.array(ReportReferenceSchema).max(100).optional(),
     notes: z.array(ReportNoteSchema).max(200).optional(),
     attachments: z.array(ReportAttachmentSchema).max(150).optional(),
+    recallCards: z.array(RecallCardSchema).max(60).optional(),
+    lastReviewedAt: z.string().nullable().optional(),
+    personalDecision: z.string().trim().max(5000).optional(),
+    relatedReportIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+    isDeleted: z.boolean().optional(),
+  }),
+});
+
+const SyncInboxChangeSchema = z.object({
+  clientId: z.string().trim().min(1).max(120),
+  operation: z.enum(['upsert', 'delete']),
+  updatedAt: z.string().optional(),
+  payload: z.object({
+    kind: z.enum(['thought', 'link', 'image']).optional(),
+    content: z.string().trim().max(20000).optional(),
+    url: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || /^https?:\/\/.+/i.test(v))
+      .optional(),
+    attachmentId: z.string().trim().max(120).nullable().optional(),
+    inlineThumbnail: z.string().max(300000).optional(),
+    status: z.enum(['open', 'converted', 'archived']).optional(),
+    convertedReportClientId: z.string().trim().max(120).nullable().optional(),
     isDeleted: z.boolean().optional(),
   }),
 });
@@ -61,9 +93,10 @@ const SyncRequestSchema = z.object({
     .object({
       folders: z.array(SyncFolderChangeSchema).max(200).optional().default([]),
       reports: z.array(SyncReportChangeSchema).max(200).optional().default([]),
+      inboxItems: z.array(SyncInboxChangeSchema).max(300).optional().default([]),
     })
     .optional()
-    .default({ folders: [], reports: [] }),
+    .default({ folders: [], reports: [], inboxItems: [] }),
 });
 
 export async function POST(request: Request) {
@@ -86,6 +119,7 @@ export async function POST(request: Request) {
     }> = [];
     const touchedFolderIds = new Set<string>();
     const touchedReportIds = new Set<string>();
+    const touchedInboxIds = new Set<string>();
 
     // 1. Process pushed folder changes
     for (const fChange of changes.folders) {
@@ -169,7 +203,22 @@ export async function POST(request: Request) {
                 ? rChange.payload.folderId
                 : existing.folderId ?? null,
             title: conflictTitle,
-            summary: rChange.payload.summary ?? existing.summary ?? '',
+            summary:
+              rChange.payload.summary ??
+              rChange.payload.structuredSummary?.tldr ??
+              existing.summary ??
+              '',
+            structuredSummary:
+              rChange.payload.structuredSummary !== undefined
+                ? rChange.payload.structuredSummary
+                  ? {
+                      ...rChange.payload.structuredSummary,
+                      updatedAt: rChange.payload.structuredSummary.updatedAt
+                        ? new Date(rChange.payload.structuredSummary.updatedAt)
+                        : now,
+                    }
+                  : null
+                : existing.structuredSummary ?? null,
             tags: rChange.payload.tags ?? existing.tags ?? [],
             status: rChange.payload.status ?? existing.status ?? 'new',
             contentJson:
@@ -196,6 +245,26 @@ export async function POST(request: Request) {
               ...att,
               createdAt: att.createdAt ? new Date(att.createdAt) : now,
             })),
+            recallCards: (
+              rChange.payload.recallCards ??
+              existing.recallCards ??
+              []
+            ).map((card) => ({
+              ...card,
+              lastReviewedAt: card.lastReviewedAt
+                ? new Date(card.lastReviewedAt)
+                : null,
+            })),
+            lastReviewedAt:
+              rChange.payload.lastReviewedAt !== undefined
+                ? rChange.payload.lastReviewedAt
+                  ? new Date(rChange.payload.lastReviewedAt)
+                  : null
+                : existing.lastReviewedAt ?? null,
+            personalDecision:
+              rChange.payload.personalDecision ?? existing.personalDecision ?? '',
+            relatedReportIds:
+              rChange.payload.relatedReportIds ?? existing.relatedReportIds ?? [],
             version: 1,
             isDeleted: false,
           });
@@ -225,7 +294,11 @@ export async function POST(request: Request) {
       const setFields: Record<string, unknown> = {
         folderId: rChange.payload.folderId ?? null,
         title: rChange.payload.title || existing?.title || 'تقرير بدون عنوان',
-        summary: rChange.payload.summary ?? existing?.summary ?? '',
+        summary:
+          rChange.payload.summary ??
+          rChange.payload.structuredSummary?.tldr ??
+          existing?.summary ??
+          '',
         tags: Array.from(
           new Set(
             (rChange.payload.tags ?? existing?.tags ?? [])
@@ -264,6 +337,46 @@ export async function POST(request: Request) {
         }));
       }
 
+      if (rChange.payload.structuredSummary !== undefined) {
+        setFields.structuredSummary = rChange.payload.structuredSummary
+          ? {
+              ...rChange.payload.structuredSummary,
+              updatedAt: rChange.payload.structuredSummary.updatedAt
+                ? new Date(rChange.payload.structuredSummary.updatedAt)
+                : now,
+            }
+          : null;
+      }
+
+      if (rChange.payload.recallCards !== undefined) {
+        setFields.recallCards = rChange.payload.recallCards.map((card) => ({
+          ...card,
+          lastReviewedAt: card.lastReviewedAt
+            ? new Date(card.lastReviewedAt)
+            : null,
+        }));
+      }
+
+      if (rChange.payload.lastReviewedAt !== undefined) {
+        setFields.lastReviewedAt = rChange.payload.lastReviewedAt
+          ? new Date(rChange.payload.lastReviewedAt)
+          : null;
+      }
+
+      if (rChange.payload.personalDecision !== undefined) {
+        setFields.personalDecision = rChange.payload.personalDecision;
+      }
+
+      if (rChange.payload.relatedReportIds !== undefined) {
+        setFields.relatedReportIds = Array.from(
+          new Set(
+            rChange.payload.relatedReportIds
+              .map((rid) => rid.trim())
+              .filter(Boolean)
+          )
+        );
+      }
+
       await ReportModel.findOneAndUpdate(
         { userId: auth.userObjectId, clientId: rChange.clientId },
         {
@@ -271,6 +384,56 @@ export async function POST(request: Request) {
           $inc: { version: 1 },
           $setOnInsert: {
             clientId: rChange.clientId,
+            userId: auth.userObjectId,
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    // 2b. Process pushed quick inbox items
+    for (const iChange of changes.inboxItems) {
+      touchedInboxIds.add(iChange.clientId);
+      if (iChange.operation === 'delete') {
+        await InboxItemModel.findOneAndUpdate(
+          { userId: auth.userObjectId, clientId: iChange.clientId },
+          { $set: { isDeleted: true } }
+        );
+        continue;
+      }
+
+      const inboxSetFields: Record<string, unknown> = {
+        isDeleted: iChange.payload.isDeleted ?? false,
+      };
+      if (iChange.payload.kind !== undefined) {
+        inboxSetFields.kind = iChange.payload.kind;
+      }
+      if (iChange.payload.content !== undefined) {
+        inboxSetFields.content = iChange.payload.content;
+      }
+      if (iChange.payload.url !== undefined) {
+        inboxSetFields.url = iChange.payload.url;
+      }
+      if (iChange.payload.attachmentId !== undefined) {
+        inboxSetFields.attachmentId = iChange.payload.attachmentId;
+      }
+      if (iChange.payload.inlineThumbnail !== undefined) {
+        inboxSetFields.inlineThumbnail = iChange.payload.inlineThumbnail;
+      }
+      if (iChange.payload.status !== undefined) {
+        inboxSetFields.status = iChange.payload.status;
+      }
+      if (iChange.payload.convertedReportClientId !== undefined) {
+        inboxSetFields.convertedReportClientId =
+          iChange.payload.convertedReportClientId;
+      }
+
+      await InboxItemModel.findOneAndUpdate(
+        { userId: auth.userObjectId, clientId: iChange.clientId },
+        {
+          $set: inboxSetFields,
+          $setOnInsert: {
+            clientId: iChange.clientId,
             userId: auth.userObjectId,
           },
         },
@@ -291,6 +454,9 @@ export async function POST(request: Request) {
     const reportFilter: Record<string, unknown> = {
       userId: auth.userObjectId,
     };
+    const inboxFilter: Record<string, unknown> = {
+      userId: auth.userObjectId,
+    };
 
     if (validSince) {
       folderFilter.$or = [
@@ -305,14 +471,22 @@ export async function POST(request: Request) {
           ? [{ clientId: { $in: Array.from(touchedReportIds) } }]
           : []),
       ];
+      inboxFilter.$or = [
+        { updatedAt: { $gt: validSince } },
+        ...(touchedInboxIds.size > 0
+          ? [{ clientId: { $in: Array.from(touchedInboxIds) } }]
+          : []),
+      ];
     } else {
       folderFilter.isDeleted = false;
       reportFilter.isDeleted = false;
+      inboxFilter.isDeleted = false;
     }
 
-    const [pulledFolders, pulledReports] = await Promise.all([
+    const [pulledFolders, pulledReports, pulledInboxItems] = await Promise.all([
       FolderModel.find(folderFilter).sort({ createdAt: 1 }).lean(),
       ReportModel.find(reportFilter).sort({ updatedAt: -1 }).lean(),
+      InboxItemModel.find(inboxFilter).sort({ updatedAt: -1 }).lean(),
     ]);
 
     return NextResponse.json(
@@ -321,6 +495,7 @@ export async function POST(request: Request) {
         serverTime,
         folders: pulledFolders.map((doc) => serializeFolder(doc)),
         reports: pulledReports.map((doc) => serializeReport(doc)),
+        inboxItems: pulledInboxItems.map((doc) => serializeInboxItem(doc)),
         conflicts,
       },
       { status: 200 }

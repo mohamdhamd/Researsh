@@ -6,9 +6,18 @@ import { getOfflineDb, type MediaBlobRecord } from '@/lib/offline/db';
 import { compressImageForVault } from '@/lib/offline/image-compress';
 import type { AttachmentKind, ReportAttachmentItem } from '@/types';
 
-const DIRECT_UPLOAD_CAP = 3 * 1024 * 1024; // 3MB
-const CHUNK_SIZE_BYTES = 2 * 1024 * 1024; // 2MB per Vercel-safe chunk
-export const MAX_CLIENT_FILE_BYTES = 25 * 1024 * 1024; // 25MB
+export const MAX_CLIENT_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB
+export const MAX_CLIENT_PDF_BYTES = 50 * 1024 * 1024; // 50MB
+export const MAX_CLIENT_AUDIO_BYTES = 50 * 1024 * 1024; // 50MB
+export const MAX_CLIENT_FILE_BYTES = MAX_CLIENT_PDF_BYTES;
+
+export interface R2MediaStatusInfo {
+  checked: boolean;
+  r2Configured: boolean;
+  maxPdfMb: number;
+  maxImageMb: number;
+  maxAudioMb: number;
+}
 
 function createMediaUuid(): string {
   if (
@@ -20,9 +29,6 @@ function createMediaUuid(): string {
   return `att-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/**
- * Formats byte count into a human-friendly Arabic/numeric string.
- */
 export function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -30,9 +36,60 @@ export function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-/**
- * React hook returning a live lookup map of cached/pending blobs for a report.
- */
+export async function fetchMediaCloudStatus(): Promise<R2MediaStatusInfo> {
+  try {
+    const res = await fetch('/api/media/status', { cache: 'no-store' });
+    if (!res.ok) {
+      return {
+        checked: true,
+        r2Configured: false,
+        maxPdfMb: 50,
+        maxImageMb: 10,
+        maxAudioMb: 50,
+      };
+    }
+    const data = (await res.json()) as Partial<R2MediaStatusInfo>;
+    return {
+      checked: true,
+      r2Configured: Boolean(data.r2Configured),
+      maxPdfMb: data.maxPdfMb ?? 50,
+      maxImageMb: data.maxImageMb ?? 10,
+      maxAudioMb: data.maxAudioMb ?? 50,
+    };
+  } catch {
+    return {
+      checked: false,
+      r2Configured: false,
+      maxPdfMb: 50,
+      maxImageMb: 10,
+      maxAudioMb: 50,
+    };
+  }
+}
+
+export function useR2CloudStatus(isOnline: boolean): R2MediaStatusInfo {
+  const [status, setStatus] = useState<R2MediaStatusInfo>({
+    checked: false,
+    r2Configured: false,
+    maxPdfMb: 50,
+    maxImageMb: 10,
+    maxAudioMb: 50,
+  });
+
+  useEffect(() => {
+    if (!isOnline) return;
+    let active = true;
+    void fetchMediaCloudStatus().then((res) => {
+      if (active) setStatus(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOnline]);
+
+  return status;
+}
+
 export function useLiveReportMediaMap(
   userId: string | undefined,
   reportClientId: string
@@ -54,7 +111,7 @@ export function useLiveReportMediaMap(
 }
 
 /**
- * React hook returning local IndexedDB media cache metrics + device storage quota estimate.
+ * Live storage metrics covering cached mediaBlobs + audioSegments + reportAudioFiles.
  */
 export function useLocalStorageSummary(userId: string | undefined) {
   const [estimate, setEstimate] = useState<{
@@ -62,33 +119,60 @@ export function useLocalStorageSummary(userId: string | undefined) {
     quota?: number;
   } | null>(null);
 
-  const mediaStats = useLiveQuery(async () => {
+  const stats = useLiveQuery(async () => {
     if (!userId) {
-      return { totalBytes: 0, clearableBytes: 0, totalFiles: 0, pendingFiles: 0 };
+      return {
+        totalBytes: 0,
+        clearableBytes: 0,
+        totalFiles: 0,
+        pendingFiles: 0,
+        localOnlyFiles: 0,
+        audioCacheBytes: 0,
+        audioSegmentsCount: 0,
+      };
     }
-    const all = await getOfflineDb()
-      .mediaBlobs.where('userId')
-      .equals(userId)
-      .toArray();
+
+    const db = getOfflineDb();
+    const [mediaRows, audioSegRows, audioFileRows] = await Promise.all([
+      db.mediaBlobs.where('userId').equals(userId).toArray(),
+      db.audioSegments.where('userId').equals(userId).toArray(),
+      db.reportAudioFiles.where('userId').equals(userId).toArray(),
+    ]);
 
     let totalBytes = 0;
     let clearableBytes = 0;
     let pendingFiles = 0;
+    let localOnlyFiles = 0;
 
-    for (const item of all) {
+    for (const item of mediaRows) {
       totalBytes += item.sizeBytes;
       if (item.uploadStatus === 'pending_upload') {
         pendingFiles += 1;
+      } else if (item.uploadStatus === 'local_only') {
+        localOnlyFiles += 1;
       } else {
         clearableBytes += item.sizeBytes;
       }
     }
 
+    let audioCacheBytes = 0;
+    for (const seg of audioSegRows) {
+      audioCacheBytes += seg.sizeBytes;
+      totalBytes += seg.sizeBytes;
+    }
+    for (const af of audioFileRows) {
+      audioCacheBytes += af.sizeBytes;
+      totalBytes += af.sizeBytes;
+    }
+
     return {
       totalBytes,
       clearableBytes,
-      totalFiles: all.length,
+      totalFiles: mediaRows.length,
       pendingFiles,
+      localOnlyFiles,
+      audioCacheBytes,
+      audioSegmentsCount: audioSegRows.length + audioFileRows.length,
     };
   }, [userId]);
 
@@ -104,23 +188,58 @@ export function useLocalStorageSummary(userId: string | undefined) {
       .estimate()
       .then((res) => setEstimate({ usage: res.usage, quota: res.quota }))
       .catch(() => {});
-  }, [mediaStats?.totalFiles]);
+  }, [stats?.totalFiles, stats?.audioSegmentsCount]);
 
   return {
-    ...(mediaStats ?? {
+    ...(stats ?? {
       totalBytes: 0,
       clearableBytes: 0,
       totalFiles: 0,
       pendingFiles: 0,
+      localOnlyFiles: 0,
+      audioCacheBytes: 0,
+      audioSegmentsCount: 0,
     }),
     browserUsageBytes: estimate?.usage,
     browserQuotaBytes: estimate?.quota,
   };
 }
 
+function detectFileMime(file: File): {
+  kind: AttachmentKind;
+  mimeType: string;
+} | null {
+  const lowerMime = file.type.toLowerCase();
+  const lowerName = file.name.toLowerCase();
+
+  if (lowerMime === 'application/pdf' || lowerName.endsWith('.pdf')) {
+    return { kind: 'pdf', mimeType: 'application/pdf' };
+  }
+  if (lowerMime.startsWith('image/')) {
+    return { kind: 'image', mimeType: lowerMime };
+  }
+  if (lowerMime.startsWith('audio/')) {
+    return {
+      kind: 'audio',
+      mimeType: lowerMime === 'audio/mp3' ? 'audio/mpeg' : lowerMime,
+    };
+  }
+  if (/\.(mp3|m4a|aac|ogg|wav|weba)$/.test(lowerName)) {
+    const fallbackMime = lowerName.endsWith('.m4a')
+      ? 'audio/mp4'
+      : lowerName.endsWith('.ogg')
+      ? 'audio/ogg'
+      : lowerName.endsWith('.wav')
+      ? 'audio/wav'
+      : 'audio/mpeg';
+    return { kind: 'audio', mimeType: fallbackMime };
+  }
+  return null;
+}
+
 /**
- * Saves an uploaded image (compressed) or PDF as a native Blob into Dexie.js
- * and returns attachment metadata ready to append to the Report.
+ * Prepares and saves an Image (compressed), PDF (up to 50MB), or Audio file (up to 50MB)
+ * cleanly in IndexedDB (Dexie) as a native Blob immediately.
  */
 export async function prepareLocalAttachmentFromFile(params: {
   userId: string;
@@ -130,25 +249,35 @@ export async function prepareLocalAttachmentFromFile(params: {
   caption?: string;
 }): Promise<ReportAttachmentItem> {
   const { userId, reportClientId, file } = params;
-  const isPdf =
-    file.type.toLowerCase() === 'application/pdf' ||
-    file.name.toLowerCase().endsWith('.pdf');
-  const isImage = file.type.toLowerCase().startsWith('image/');
-
-  if (!isPdf && !isImage) {
-    throw new Error('نوع الملف غير مدعوم. اختر صورة أو ملف PDF.');
+  const detected = detectFileMime(file);
+  if (!detected) {
+    throw new Error(
+      'نوع الملف غير مدعوم. اختر صورة أو ملف PDF أو ملف صوتي (MP3 / M4A / WAV).'
+    );
   }
 
-  if (file.size > MAX_CLIENT_FILE_BYTES) {
-    throw new Error('حجم الملف يتجاوز الحد الأقصى المسموح (25MB).');
+  if (detected.kind === 'image' && file.size > MAX_CLIENT_IMAGE_BYTES) {
+    throw new Error('حجم الصورة يتجاوز الحد الأقصى المسموح (10MB).');
+  }
+  if (detected.kind === 'pdf' && file.size > MAX_CLIENT_PDF_BYTES) {
+    throw new Error('حجم ملف الـ PDF يتجاوز الحد الأقصى المسموح (50MB).');
+  }
+  if (detected.kind === 'audio' && file.size > MAX_CLIENT_AUDIO_BYTES) {
+    throw new Error('حجم الملف الصوتي يتجاوز الحد الأقصى المسموح (50MB).');
   }
 
   let storedBlob: Blob = file;
-  let storedMime = isPdf ? 'application/pdf' : file.type.toLowerCase();
-  let storedName = file.name || (isPdf ? 'document.pdf' : 'image.webp');
+  let storedMime = detected.mimeType;
+  let storedName =
+    file.name ||
+    (detected.kind === 'pdf'
+      ? 'document.pdf'
+      : detected.kind === 'audio'
+      ? 'audio.mp3'
+      : 'image.webp');
   let storedSize = file.size;
 
-  if (isImage) {
+  if (detected.kind === 'image') {
     const compressed = await compressImageForVault(file);
     storedBlob = compressed.blob;
     storedMime = compressed.mimeType;
@@ -171,13 +300,12 @@ export async function prepareLocalAttachmentFromFile(params: {
     uploadStatus: 'pending_upload',
   });
 
-  const kind: AttachmentKind = isPdf ? 'pdf' : 'image';
   const fallbackTitle =
     params.title?.trim() || file.name.replace(/\.[^/.]+$/, '') || 'مرفق جديد';
 
   return {
     id: attachmentId,
-    kind,
+    kind: detected.kind,
     title: fallbackTitle,
     caption: params.caption?.trim() ?? '',
     mimeType: storedMime,
@@ -187,117 +315,230 @@ export async function prepareLocalAttachmentFromFile(params: {
 }
 
 /**
- * Uploads a single Blob cleanly to MongoDB GridFS (direct <= 3MB, or 2MB chunks > 3MB).
+ * Performs browser-direct XHR PUT upload straight to Cloudflare R2 Presigned URL
+ * with accurate real-time progress events (completely bypassing Vercel's 4.5MB limit).
  */
-export async function uploadMediaBlobToGridFS(params: {
+export async function uploadBlobToR2(params: {
   record: MediaBlobRecord;
   onProgress?: (pct: number) => void;
-}): Promise<{ fileId: string; mimeType: string; sizeBytes: number }> {
+}): Promise<
+  | {
+      status: 'uploaded';
+      r2Key: string;
+      mimeType: string;
+      sizeBytes: number;
+    }
+  | { status: 'unconfigured'; message: string }
+> {
   const { record, onProgress } = params;
 
-  if (record.blob.size <= DIRECT_UPLOAD_CAP) {
-    const formData = new FormData();
-    formData.append(
-      'file',
-      new File([record.blob], record.fileName, { type: record.mimeType })
-    );
-    formData.append('attachmentId', record.attachmentId);
-    formData.append('reportClientId', record.reportClientId);
-
-    const res = await fetch('/api/media/upload', {
-      method: 'POST',
-      body: formData,
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      fileId?: string;
-      mimeType?: string;
-      sizeBytes?: number;
-      error?: string;
-    };
-
-    if (!res.ok || !data.fileId) {
-      const err = new Error(data.error ?? 'تعذر رفع الملف إلى الخادم.');
-      (err as Error & { status?: number }).status = res.status;
-      throw err;
-    }
-
-    onProgress?.(100);
-    return {
-      fileId: data.fileId,
-      mimeType: data.mimeType ?? record.mimeType,
-      sizeBytes: data.sizeBytes ?? record.sizeBytes,
-    };
-  }
-
-  // Chunked upload flow for larger PDFs (> 3MB, safe under Vercel 4.5MB body cap)
-  const uploadId = createMediaUuid();
-  const totalChunks = Math.ceil(record.blob.size / CHUNK_SIZE_BYTES);
-
-  for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
-    const start = chunkIndex * CHUNK_SIZE_BYTES;
-    const end = Math.min(record.blob.size, start + CHUNK_SIZE_BYTES);
-    const slice = record.blob.slice(start, end, record.mimeType);
-
-    const chunkForm = new FormData();
-    chunkForm.append('uploadId', uploadId);
-    chunkForm.append('chunkIndex', String(chunkIndex));
-    chunkForm.append('totalChunks', String(totalChunks));
-    chunkForm.append('fileName', record.fileName);
-    chunkForm.append('mimeType', record.mimeType);
-    chunkForm.append('chunk', slice);
-
-    const chunkRes = await fetch('/api/media/upload-chunk', {
-      method: 'POST',
-      body: chunkForm,
-    });
-    const chunkData = (await chunkRes.json().catch(() => ({}))) as {
-      error?: string;
-    };
-    if (!chunkRes.ok) {
-      const err = new Error(chunkData.error ?? 'فشل رفع جزء من الملف.');
-      (err as Error & { status?: number }).status = chunkRes.status;
-      throw err;
-    }
-
-    onProgress?.(Math.round(((chunkIndex + 1) / totalChunks) * 90));
-  }
-
-  const completeRes = await fetch('/api/media/upload-complete', {
+  const presignRes = await fetch('/api/media/presign-upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      uploadId,
-      totalChunks,
+      reportClientId: record.reportClientId,
+      attachmentId: record.attachmentId,
       fileName: record.fileName,
       mimeType: record.mimeType,
-      attachmentId: record.attachmentId,
-      reportClientId: record.reportClientId,
+      sizeBytes: record.blob.size,
     }),
   });
-  const completeData = (await completeRes.json().catch(() => ({}))) as {
-    fileId?: string;
-    mimeType?: string;
-    sizeBytes?: number;
+
+  const presignData = (await presignRes.json().catch(() => ({}))) as {
+    configured?: boolean;
+    uploadUrl?: string;
+    r2Key?: string;
+    normalizedMime?: string;
     error?: string;
   };
 
-  if (!completeRes.ok || !completeData.fileId) {
-    const err = new Error(completeData.error ?? 'فشل تجميع الملف على الخادم.');
-    (err as Error & { status?: number }).status = completeRes.status;
+  if (presignRes.status === 503 && presignData.configured === false) {
+    return {
+      status: 'unconfigured',
+      message:
+        presignData.error ||
+        'محفوظ على جهازك فقط — أضف مفاتيح R2 للمزامنة السحابية',
+    };
+  }
+
+  if (!presignRes.ok || !presignData.uploadUrl || !presignData.r2Key) {
+    const err = new Error(
+      presignData.error ?? 'تعذر الحصول على رابط الرفع إلى R2.'
+    );
+    (err as Error & { status?: number }).status = presignRes.status;
     throw err;
   }
 
-  onProgress?.(100);
+  const contentType = presignData.normalizedMime || record.mimeType;
+
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', presignData.uploadUrl!, true);
+    xhr.setRequestHeader('Content-Type', contentType);
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        onProgress?.(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100);
+        resolve();
+      } else {
+        const err = new Error(
+          `فشل الرفع المباشر إلى Cloudflare R2 (كود ${xhr.status}). تأكد من إعداد CORS للـ Bucket.`
+        );
+        (err as Error & { status?: number }).status = xhr.status;
+        reject(err);
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(
+        new Error(
+          'تعذر الاتصال بـ Cloudflare R2 أثناء الرفع. تحقق من الشبكة أو إعدادات CORS.'
+        )
+      );
+    };
+
+    xhr.send(record.blob);
+  });
+
   return {
-    fileId: completeData.fileId,
-    mimeType: completeData.mimeType ?? record.mimeType,
-    sizeBytes: completeData.sizeBytes ?? record.sizeBytes,
+    status: 'uploaded',
+    r2Key: presignData.r2Key,
+    mimeType: contentType,
+    sizeBytes: record.blob.size,
   };
 }
 
+async function attachR2KeyToLocalReport(params: {
+  userId: string;
+  reportClientId: string;
+  attachmentId: string;
+  r2Key: string;
+  mimeType: string;
+  sizeBytes: number;
+}) {
+  const db = getOfflineDb();
+  await db.transaction('rw', db.reports, db.syncQueue, async () => {
+    const ownerReport = await db.reports.get(params.reportClientId);
+    if (!ownerReport || ownerReport.isDeleted) return;
+
+    const now = new Date().toISOString();
+    const nextAttachments = (ownerReport.attachments ?? []).map((att) =>
+      att.id === params.attachmentId
+        ? {
+            ...att,
+            r2Key: params.r2Key,
+            mimeType: params.mimeType,
+            sizeBytes: params.sizeBytes,
+          }
+        : att
+    );
+
+    const baseUpdatedAt =
+      ownerReport.syncStatus === 'synced'
+        ? ownerReport.updatedAt
+        : ownerReport.baseUpdatedAt;
+
+    const updatedReport = {
+      ...ownerReport,
+      attachments: nextAttachments,
+      version: ownerReport.version + 1,
+      updatedAt: now,
+      syncStatus: 'pending' as const,
+      baseUpdatedAt,
+    };
+    await db.reports.put(updatedReport);
+
+    const existingQueue = await db.syncQueue
+      .where('clientId')
+      .equals(ownerReport.clientId)
+      .filter((q) => q.userId === params.userId && q.entityType === 'report')
+      .first();
+
+    const fullPayload = {
+      folderId: updatedReport.folderId,
+      title: updatedReport.title,
+      summary: updatedReport.summary,
+      tags: updatedReport.tags,
+      status: updatedReport.status,
+      contentJson: updatedReport.contentJson,
+      plainText: updatedReport.plainText,
+      references: updatedReport.references,
+      notes: updatedReport.notes,
+      attachments: updatedReport.attachments,
+      baseUpdatedAt,
+    };
+
+    if (existingQueue && typeof existingQueue.id === 'number') {
+      await db.syncQueue.update(existingQueue.id, {
+        operation: 'upsert',
+        payload: fullPayload,
+        createdAt: now,
+        lastError: null,
+      });
+    } else {
+      await db.syncQueue.add({
+        userId: params.userId,
+        entityType: 'report',
+        clientId: ownerReport.clientId,
+        operation: 'upsert',
+        payload: fullPayload,
+        createdAt: now,
+        retryCount: 0,
+        lastError: null,
+      });
+    }
+  });
+}
+
 /**
- * Flushes all `pending_upload` blobs in IndexedDB up to GridFS and patches their `fileId`
- * onto their owning local Report records before report metadata sync pushes to MongoDB.
+ * Attempts immediate R2 upload for a newly attached file with live progress reporting.
+ * Gracefully leaves as `local_only` if R2 is not configured yet.
+ */
+export async function syncSingleAttachmentToR2(params: {
+  userId: string;
+  attachment: ReportAttachmentItem;
+  onProgress?: (pct: number) => void;
+}): Promise<{
+  uploaded: boolean;
+  r2Key?: string;
+  unconfigured?: boolean;
+}> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { uploaded: false };
+  }
+
+  const db = getOfflineDb();
+  const record = await db.mediaBlobs.get(params.attachment.id);
+  if (!record) return { uploaded: false };
+
+  const res = await uploadBlobToR2({
+    record,
+    onProgress: params.onProgress,
+  });
+
+  if (res.status === 'unconfigured') {
+    await db.mediaBlobs.update(record.attachmentId, {
+      uploadStatus: 'local_only',
+    });
+    return { uploaded: false, unconfigured: true };
+  }
+
+  await db.mediaBlobs.update(record.attachmentId, {
+    uploadStatus: 'synced',
+    r2Key: res.r2Key,
+  });
+  return { uploaded: true, r2Key: res.r2Key };
+}
+
+/**
+ * Flushes pending (and local_only if R2 is now active) blobs directly to Cloudflare R2
+ * before report metadata sync runs.
  */
 export async function flushPendingMediaUploads(
   userId: string
@@ -308,95 +549,60 @@ export async function flushPendingMediaUploads(
   }
 
   const db = getOfflineDb();
-  const pending = await db.mediaBlobs
+  const candidates = await db.mediaBlobs
     .where('userId')
     .equals(userId)
-    .filter((b) => b.uploadStatus === 'pending_upload')
+    .filter(
+      (b) =>
+        (b.uploadStatus === 'pending_upload' ||
+          b.uploadStatus === 'local_only') &&
+        !b.r2Key
+    )
     .toArray();
 
-  for (const record of pending) {
+  if (candidates.length === 0) return { ok: true };
+
+  const cloudStatus = await fetchMediaCloudStatus();
+  if (!cloudStatus.r2Configured) {
+    // Gracefully mark pending blobs as local_only when R2 keys are absent
+    for (const item of candidates) {
+      if (item.uploadStatus === 'pending_upload') {
+        await db.mediaBlobs.update(item.attachmentId, {
+          uploadStatus: 'local_only',
+        });
+      }
+    }
+    return { ok: true };
+  }
+
+  for (const record of candidates) {
     try {
-      const uploaded = await uploadMediaBlobToGridFS({ record });
+      const result = await uploadBlobToR2({ record });
+      if (result.status === 'unconfigured') {
+        await db.mediaBlobs.update(record.attachmentId, {
+          uploadStatus: 'local_only',
+        });
+        continue;
+      }
+
       await db.mediaBlobs.update(record.attachmentId, {
         uploadStatus: 'synced',
+        r2Key: result.r2Key,
       });
 
-      await db.transaction('rw', db.reports, db.syncQueue, async () => {
-        const ownerReport = await db.reports.get(record.reportClientId);
-        if (!ownerReport || ownerReport.isDeleted) return;
-
-        const now = new Date().toISOString();
-        const nextAttachments = (ownerReport.attachments ?? []).map((att) =>
-          att.id === record.attachmentId
-            ? {
-                ...att,
-                fileId: uploaded.fileId,
-                mimeType: uploaded.mimeType,
-                sizeBytes: uploaded.sizeBytes,
-              }
-            : att
-        );
-        const baseUpdatedAt =
-          ownerReport.syncStatus === 'synced'
-            ? ownerReport.updatedAt
-            : ownerReport.baseUpdatedAt;
-
-        const updatedReport = {
-          ...ownerReport,
-          attachments: nextAttachments,
-          version: ownerReport.version + 1,
-          updatedAt: now,
-          syncStatus: 'pending' as const,
-          baseUpdatedAt,
-        };
-        await db.reports.put(updatedReport);
-
-        const existingQueue = await db.syncQueue
-          .where('clientId')
-          .equals(ownerReport.clientId)
-          .filter((q) => q.userId === userId && q.entityType === 'report')
-          .first();
-
-        const fullPayload = {
-          folderId: updatedReport.folderId,
-          title: updatedReport.title,
-          summary: updatedReport.summary,
-          tags: updatedReport.tags,
-          status: updatedReport.status,
-          contentJson: updatedReport.contentJson,
-          plainText: updatedReport.plainText,
-          references: updatedReport.references,
-          notes: updatedReport.notes,
-          attachments: updatedReport.attachments,
-          baseUpdatedAt,
-        };
-
-        if (existingQueue && typeof existingQueue.id === 'number') {
-          await db.syncQueue.update(existingQueue.id, {
-            operation: 'upsert',
-            payload: fullPayload,
-            createdAt: now,
-            lastError: null,
-          });
-        } else {
-          await db.syncQueue.add({
-            userId,
-            entityType: 'report',
-            clientId: ownerReport.clientId,
-            operation: 'upsert',
-            payload: fullPayload,
-            createdAt: now,
-            retryCount: 0,
-            lastError: null,
-          });
-        }
+      await attachR2KeyToLocalReport({
+        userId,
+        reportClientId: record.reportClientId,
+        attachmentId: record.attachmentId,
+        r2Key: result.r2Key,
+        mimeType: result.mimeType,
+        sizeBytes: result.sizeBytes,
       });
     } catch (err) {
       const status = (err as { status?: number }).status;
       if (status === 401) {
         return { ok: false, unauthorized: true };
       }
-      // Keep blob as pending_upload cleanly so sync retries later
       return { ok: false };
     }
   }
@@ -405,7 +611,47 @@ export async function flushPendingMediaUploads(
 }
 
 /**
- * Fetches an uploaded GridFS file or external link (via SSRF-safe proxy) and caches its native Blob in IndexedDB.
+ * Resolves a short-lived signed GET URL for R2 objects, or legacy GridFS/Proxy URL.
+ */
+export async function resolveCloudDownloadUrl(
+  attachment: ReportAttachmentItem,
+  options?: { download?: boolean }
+): Promise<string | null> {
+  if (attachment.r2Key) {
+    const qs = new URLSearchParams({
+      key: attachment.r2Key,
+      download: options?.download ? '1' : '0',
+      name: attachment.title,
+    });
+    const res = await fetch(`/api/media/presign-download?${qs.toString()}`, {
+      cache: 'no-store',
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      url?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.url) {
+      throw new Error(data.error ?? 'تعذر تجهيز رابط التحميل من Cloudflare R2.');
+    }
+    return data.url;
+  }
+
+  if (attachment.fileId) {
+    return `/api/media/${encodeURIComponent(attachment.fileId)}${
+      options?.download ? '?download=1' : ''
+    }`;
+  }
+
+  if (attachment.externalUrl) {
+    return `/api/media/proxy?url=${encodeURIComponent(attachment.externalUrl)}`;
+  }
+
+  return null;
+}
+
+/**
+ * Fetches an uploaded R2/GridFS file or external link (via SSRF-safe proxy)
+ * and stores its native Blob cleanly inside IndexedDB (`mediaBlobs`).
  */
 export async function cacheAttachmentForOffline(params: {
   userId: string;
@@ -415,14 +661,11 @@ export async function cacheAttachmentForOffline(params: {
 }): Promise<MediaBlobRecord> {
   const { userId, reportClientId, attachment, onProgress } = params;
 
-  const sourceUrl = attachment.fileId
-    ? `/api/media/${encodeURIComponent(attachment.fileId)}`
-    : attachment.externalUrl
-    ? `/api/media/proxy?url=${encodeURIComponent(attachment.externalUrl)}`
-    : null;
-
+  const sourceUrl = await resolveCloudDownloadUrl(attachment, {
+    download: false,
+  });
   if (!sourceUrl) {
-    throw new Error('لا يوجد رابط أو ملف خادم لهذا المرفق.');
+    throw new Error('لا يوجد مصدر سحابي أو رابط خارجي لهذا المرفق.');
   }
 
   const response = await fetch(sourceUrl, { cache: 'no-store' });
@@ -439,6 +682,8 @@ export async function cacheAttachmentForOffline(params: {
     attachment.mimeType ||
     (attachment.kind === 'pdf' || attachment.kind === 'pdf_link'
       ? 'application/pdf'
+      : attachment.kind === 'audio'
+      ? 'audio/mpeg'
       : 'image/jpeg')
   )
     .split(';')[0]
@@ -468,6 +713,8 @@ export async function cacheAttachmentForOffline(params: {
   const ext =
     contentType === 'application/pdf'
       ? 'pdf'
+      : contentType === 'audio/mpeg'
+      ? 'mp3'
       : contentType.split('/')[1] || 'bin';
   const cleanName = `${attachment.title.replace(/[^\w\u0600-\u06FF.-]+/g, '_')}.${ext}`;
 
@@ -475,21 +722,20 @@ export async function cacheAttachmentForOffline(params: {
     attachmentId: attachment.id,
     userId,
     reportClientId,
+    r2Key: attachment.r2Key,
     blob,
     mimeType: contentType,
     fileName: cleanName,
     sizeBytes: blob.size,
     cachedAt: new Date().toISOString(),
-    uploadStatus: attachment.fileId ? 'synced' : 'external_cached',
+    uploadStatus:
+      attachment.r2Key || attachment.fileId ? 'synced' : 'external_cached',
   };
 
   await getOfflineDb().mediaBlobs.put(record);
   return record;
 }
 
-/**
- * Resolves the best URL or Blob source for an attachment (IndexedDB Blob first -> Server/Proxy fallback).
- */
 export async function resolveAttachmentBlob(
   attachmentId: string
 ): Promise<MediaBlobRecord | null> {
@@ -499,7 +745,7 @@ export async function resolveAttachmentBlob(
 }
 
 /**
- * Triggers native browser file download from cached IndexedDB Blob (offline) or GridFS/Proxy (online).
+ * Triggers native browser file download from cached IndexedDB Blob (offline) or R2/GridFS/Proxy (online).
  */
 export async function downloadAttachmentToDevice(
   userId: string,
@@ -517,14 +763,19 @@ export async function downloadAttachmentToDevice(
       );
     }
 
-    if (attachment.fileId) {
-      const a = document.createElement('a');
-      a.href = `/api/media/${encodeURIComponent(attachment.fileId)}?download=1`;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      return;
+    if (attachment.r2Key || attachment.fileId) {
+      const signedUrl = await resolveCloudDownloadUrl(attachment, {
+        download: true,
+      });
+      if (signedUrl) {
+        const a = document.createElement('a');
+        a.href = signedUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
     }
 
     const cachedNow = await cacheAttachmentForOffline({
@@ -550,7 +801,8 @@ export async function downloadAttachmentToDevice(
 }
 
 /**
- * Safely evicts synced/external cached blobs to free device storage without ever touching `pending_upload`.
+ * Safely evicts synced/external cached blobs to free device storage without ever touching
+ * `pending_upload` or `local_only` files.
  */
 export async function clearSyncedMediaCache(userId: string): Promise<number> {
   if (typeof window === 'undefined') return 0;
@@ -558,7 +810,10 @@ export async function clearSyncedMediaCache(userId: string): Promise<number> {
   const clearableIds = await db.mediaBlobs
     .where('userId')
     .equals(userId)
-    .filter((b) => b.uploadStatus !== 'pending_upload')
+    .filter(
+      (b) =>
+        b.uploadStatus !== 'pending_upload' && b.uploadStatus !== 'local_only'
+    )
     .primaryKeys();
 
   if (clearableIds.length > 0) {

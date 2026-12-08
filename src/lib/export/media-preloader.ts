@@ -1,6 +1,7 @@
 'use client';
 
 import { getOfflineDb } from '@/lib/offline/db';
+import { resolveCloudDownloadUrl } from '@/lib/offline/media-vault';
 import type { ReportAttachmentItem } from '@/types';
 
 export interface PreloadedMediaResult {
@@ -48,11 +49,15 @@ export async function resolveExportMediaUrls(params: {
     if (!online) continue;
 
     const meta = attachmentById.get(attId);
-    if (meta?.fileId) {
-      resolvedUrls[attId] = `/api/media/${encodeURIComponent(meta.fileId)}`;
-    } else if (meta?.externalUrl) {
-      resolvedUrls[attId] =
-        `/api/media/proxy?url=${encodeURIComponent(meta.externalUrl)}`;
+    if (meta) {
+      try {
+        const url = await resolveCloudDownloadUrl(meta, { download: false });
+        if (url) {
+          resolvedUrls[attId] = url;
+        }
+      } catch {
+        // Skip unreachable attachment safely
+      }
     }
   }
 

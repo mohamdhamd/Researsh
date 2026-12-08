@@ -12,7 +12,9 @@ function getJwtSecretKey(): Uint8Array {
     if (process.env.NODE_ENV === 'production') {
       throw new Error('لم يتم ضبط متغير البيئة JWT_SECRET لتوقيع الجلسات.');
     }
-    return new TextEncoder().encode('dev-only-research-pwa-secret-change-in-production');
+    return new TextEncoder().encode(
+      'dev-only-research-pwa-secret-change-in-production'
+    );
   }
   return new TextEncoder().encode(raw);
 }
@@ -20,7 +22,8 @@ function getJwtSecretKey(): Uint8Array {
 export async function signSessionToken(user: AuthUser): Promise<string> {
   return new SignJWT({
     name: user.name,
-    email: user.email
+    ...(user.username ? { username: user.username } : {}),
+    ...(user.email ? { email: user.email } : {}),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(user.id)
@@ -29,16 +32,39 @@ export async function signSessionToken(user: AuthUser): Promise<string> {
     .sign(getJwtSecretKey());
 }
 
-export async function verifySessionToken(token: string): Promise<AuthUser | null> {
+export async function verifySessionToken(
+  token: string
+): Promise<AuthUser | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecretKey());
-    if (!payload.sub || typeof payload.email !== 'string' || typeof payload.name !== 'string') {
+    if (!payload.sub) {
       return null;
     }
+
+    const username =
+      typeof payload.username === 'string' && payload.username
+        ? payload.username
+        : undefined;
+    const email =
+      typeof payload.email === 'string' && payload.email
+        ? payload.email
+        : undefined;
+
+    if (!username && !email) {
+      return null;
+    }
+
+    const fallbackName = username || email || 'باحث';
+    const name =
+      typeof payload.name === 'string' && payload.name
+        ? payload.name
+        : fallbackName;
+
     return {
       id: payload.sub,
-      name: payload.name,
-      email: payload.email
+      name,
+      username,
+      email,
     };
   } catch {
     return null;
@@ -51,7 +77,7 @@ export function attachSessionCookie(res: NextResponse, token: string): void {
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
-    maxAge: SESSION_MAX_AGE_SECONDS
+    maxAge: SESSION_MAX_AGE_SECONDS,
   });
 }
 
@@ -61,7 +87,7 @@ export function clearSessionCookie(res: NextResponse): void {
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
-    maxAge: 0
+    maxAge: 0,
   });
 }
 

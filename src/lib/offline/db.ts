@@ -1,8 +1,12 @@
 import Dexie, { type Table } from 'dexie';
-import type { AuthUser, FolderItem, ReportItem } from '@/types';
+import type { AuthUser, FolderItem, InboxItem, ReportItem } from '@/types';
 
 export type LocalSyncStatus = 'synced' | 'pending';
-export type MediaUploadStatus = 'synced' | 'pending_upload' | 'external_cached';
+export type MediaUploadStatus =
+  | 'synced'
+  | 'pending_upload'
+  | 'external_cached'
+  | 'local_only';
 
 export interface LocalReportRecord extends ReportItem {
   syncStatus: LocalSyncStatus;
@@ -15,10 +19,16 @@ export interface LocalFolderRecord extends FolderItem {
   baseUpdatedAt: string | null;
 }
 
+export interface LocalInboxRecord extends InboxItem {
+  syncStatus: LocalSyncStatus;
+  baseUpdatedAt: string | null;
+}
+
 export interface MediaBlobRecord {
   attachmentId: string;
   userId: string;
   reportClientId: string;
+  r2Key?: string;
   blob: Blob;
   mimeType: string;
   fileName: string;
@@ -27,10 +37,40 @@ export interface MediaBlobRecord {
   uploadStatus: MediaUploadStatus;
 }
 
+export interface AudioSegmentRecord {
+  /** Compound deterministic key: `${reportClientId}::${nodeId}` */
+  key: string;
+  userId: string;
+  reportClientId: string;
+  nodeId: string;
+  blockIndex: number;
+  contentHash: string;
+  voiceId: string;
+  blob: Blob;
+  mimeType: string;
+  durationSec: number;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface ReportAudioFileRecord {
+  id: string;
+  userId: string;
+  reportClientId: string;
+  title: string;
+  blob: Blob;
+  mimeType: string;
+  durationSec: number;
+  sizeBytes: number;
+  r2Key?: string;
+  uploadStatus: MediaUploadStatus;
+  createdAt: string;
+}
+
 export interface SyncQueueItem {
   id?: number;
   userId: string;
-  entityType: 'report' | 'folder';
+  entityType: 'report' | 'folder' | 'inbox';
   clientId: string;
   operation: 'upsert' | 'delete';
   payload: Record<string, unknown>;
@@ -47,25 +87,57 @@ export interface MetaRecord {
 export class ResearchOfflineDB extends Dexie {
   reports!: Table<LocalReportRecord, string>;
   folders!: Table<LocalFolderRecord, string>;
+  inboxItems!: Table<LocalInboxRecord, string>;
   syncQueue!: Table<SyncQueueItem, number>;
   meta!: Table<MetaRecord, string>;
   mediaBlobs!: Table<MediaBlobRecord, string>;
+  audioSegments!: Table<AudioSegmentRecord, string>;
+  reportAudioFiles!: Table<ReportAudioFileRecord, string>;
 
   constructor() {
     super('ResearchOfflineDB');
     this.version(1).stores({
-      reports: 'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
+      reports:
+        'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
       folders: 'clientId, userId, updatedAt, isDeleted, syncStatus',
       syncQueue: '++id, userId, entityType, clientId, operation, createdAt',
       meta: 'key',
     });
 
     this.version(2).stores({
-      reports: 'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
+      reports:
+        'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
       folders: 'clientId, userId, updatedAt, isDeleted, syncStatus',
       syncQueue: '++id, userId, entityType, clientId, operation, createdAt',
       meta: 'key',
       mediaBlobs: 'attachmentId, userId, reportClientId, uploadStatus, cachedAt',
+    });
+
+    this.version(3).stores({
+      reports:
+        'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
+      folders: 'clientId, userId, updatedAt, isDeleted, syncStatus',
+      syncQueue: '++id, userId, entityType, clientId, operation, createdAt',
+      meta: 'key',
+      mediaBlobs: 'attachmentId, userId, reportClientId, uploadStatus, cachedAt',
+      audioSegments:
+        'key, [userId+reportClientId], userId, reportClientId, nodeId, blockIndex, createdAt',
+      reportAudioFiles:
+        'id, [userId+reportClientId], userId, reportClientId, uploadStatus, createdAt',
+    });
+
+    this.version(4).stores({
+      reports:
+        'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
+      folders: 'clientId, userId, updatedAt, isDeleted, syncStatus',
+      inboxItems: 'clientId, userId, status, updatedAt, isDeleted, syncStatus',
+      syncQueue: '++id, userId, entityType, clientId, operation, createdAt',
+      meta: 'key',
+      mediaBlobs: 'attachmentId, userId, reportClientId, uploadStatus, cachedAt',
+      audioSegments:
+        'key, [userId+reportClientId], userId, reportClientId, nodeId, blockIndex, createdAt',
+      reportAudioFiles:
+        'id, [userId+reportClientId], userId, reportClientId, uploadStatus, createdAt',
     });
   }
 }
@@ -95,7 +167,11 @@ export async function getCachedUserMeta(): Promise<AuthUser | null> {
   try {
     const record = await getOfflineDb().meta.get(META_KEYS.CACHED_USER);
     const val = record?.value as AuthUser | undefined;
-    if (val && typeof val.id === 'string' && typeof val.email === 'string') {
+    if (
+      val &&
+      typeof val.id === 'string' &&
+      (typeof val.username === 'string' || typeof val.email === 'string')
+    ) {
       return val;
     }
     return null;
@@ -114,7 +190,9 @@ export async function setCachedUserMeta(user: AuthUser | null): Promise<void> {
   }
 }
 
-export async function getLastSyncedAtMeta(userId: string): Promise<string | null> {
+export async function getLastSyncedAtMeta(
+  userId: string
+): Promise<string | null> {
   if (typeof window === 'undefined') return null;
   try {
     const record = await getOfflineDb().meta.get(
