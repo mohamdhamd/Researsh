@@ -180,7 +180,10 @@ function renderBlockNode(
     case 'callout': {
       const rawTone = String(node.attrs?.tone ?? 'info');
       const tone: CalloutTone =
-        rawTone === 'warning' || rawTone === 'key' || rawTone === 'example'
+        rawTone === 'warning' ||
+        rawTone === 'key' ||
+        rawTone === 'example' ||
+        rawTone === 'youtube_tip'
           ? rawTone
           : 'info';
       return (
@@ -201,6 +204,8 @@ function renderBlockNode(
                   ? '#115E59'
                   : tone === 'example'
                   ? '#5B21B6'
+                  : tone === 'youtube_tip'
+                  ? '#9D174D'
                   : '#075985',
             }}
           >

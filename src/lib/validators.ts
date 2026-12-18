@@ -264,3 +264,211 @@ export const UpdateInboxItemSchema = z.object({
   convertedReportClientId: z.string().trim().max(120).nullable().optional(),
   isDeleted: z.boolean().optional(),
 });
+
+// ==========================================
+// COURSES, UNITS & LESSONS SCHEMAS
+// ==========================================
+
+export const ExtractedFormulaSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  nameAr: z.string().trim().min(1, 'اسم المعادلة مطلوب').max(250),
+  nameEn: z.string().trim().max(250).optional().default(''),
+  latex: z.string().trim().max(2000).optional().default(''),
+  variables: z
+    .array(
+      z.object({
+        symbol: z.string().trim().min(1).max(80),
+        meaning: z.string().trim().min(1).max(400),
+      })
+    )
+    .max(30)
+    .optional()
+    .default([]),
+  practicalMeaning: z.string().trim().max(1500).optional().default(''),
+});
+
+export const LessonQuizItemSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  question: z.string().trim().min(2, 'نص السؤال مطلوب').max(800),
+  options: z
+    .array(z.string().trim().min(1).max(400))
+    .min(2, 'يجب إضافة خيارين على الأقل')
+    .max(6),
+  correctIndex: z.number().int().min(0).max(5),
+  explanation: z.string().trim().max(2000).optional().default(''),
+  lastAnswerIndex: z.number().int().min(0).max(5).nullable().optional().default(null),
+});
+
+export const TeachingPrepSchema = z.object({
+  hook: z.string().trim().max(1500).optional().default(''),
+  realLifeAnalogy: z.string().trim().max(2500).optional().default(''),
+  visualSlideIdeas: z.array(z.string().trim().max(600)).max(25).optional().default([]),
+  commonMistakes: z.array(z.string().trim().max(600)).max(25).optional().default([]),
+  scriptNotes: z.string().trim().max(12000).optional().default(''),
+  estimatedMinutes: z.number().int().min(1).max(240).optional(),
+});
+
+export const LESSON_STUDY_STATUS_VALUES = [
+  'not_started',
+  'studying',
+  'mastered',
+  'ready_to_film',
+  'filmed',
+] as const;
+
+export const CreateCourseSchema = z.object({
+  clientId: z.string().uuid('معرف الكورس غير صالح').optional(),
+  title: z.string().trim().min(2, 'عنوان الكورس مطلوب').max(240),
+  description: z.string().trim().max(2000).optional().default(''),
+  category: z.string().trim().min(1).max(80).optional().default('محاسبة مالية'),
+  level: z.enum(['beginner', 'intermediate', 'advanced']).optional().default('beginner'),
+  accentColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'صيغة اللون غير صالحة')
+    .optional()
+    .default('#0F766E'),
+  tags: z.array(z.string().trim().min(1).max(40)).max(25).optional().default([]),
+  youtubeTarget: z.boolean().optional().default(true),
+});
+
+export const UpdateCourseSchema = z.object({
+  title: z.string().trim().min(2, 'عنوان الكورس مطلوب').max(240).optional(),
+  description: z.string().trim().max(2000).optional(),
+  category: z.string().trim().min(1).max(80).optional(),
+  level: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
+  accentColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'صيغة اللون غير صالحة')
+    .optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
+  youtubeTarget: z.boolean().optional(),
+  isDeleted: z.boolean().optional(),
+});
+
+export const CreateCourseUnitSchema = z.object({
+  clientId: z.string().uuid('معرف الوحدة غير صالح').optional(),
+  courseClientId: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(2, 'عنوان الوحدة مطلوب').max(240),
+  description: z.string().trim().max(1500).optional().default(''),
+  orderIndex: z.number().int().min(0).max(5000).optional(),
+});
+
+export const UpdateCourseUnitSchema = z.object({
+  title: z.string().trim().min(2, 'عنوان الوحدة مطلوب').max(240).optional(),
+  description: z.string().trim().max(1500).optional(),
+  orderIndex: z.number().int().min(0).max(5000).optional(),
+  isDeleted: z.boolean().optional(),
+});
+
+export const CreateLessonSchema = z.object({
+  clientId: z.string().uuid('معرف الدرس غير صالح').optional(),
+  courseClientId: z.string().trim().min(1).max(120),
+  unitClientId: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(2, 'عنوان الدرس مطلوب').max(260),
+  summary: z.string().trim().max(2000).optional().default(''),
+  orderIndex: z.number().int().min(0).max(5000).optional(),
+  studyStatus: z.enum(LESSON_STUDY_STATUS_VALUES).optional().default('not_started'),
+  contentJson: z.unknown().optional().default(null),
+  plainText: z.string().max(500000).optional().default(''),
+  extractedFormulas: z.array(ExtractedFormulaSchema).max(150).optional(),
+  quiz: z.array(LessonQuizItemSchema).max(50).optional().default([]),
+  teachingPrep: TeachingPrepSchema.optional().default({
+    hook: '',
+    realLifeAnalogy: '',
+    visualSlideIdeas: [],
+    commonMistakes: [],
+    scriptNotes: '',
+  }),
+  references: z.array(ReportReferenceSchema).max(100).optional().default([]),
+  notes: z.array(ReportNoteSchema).max(200).optional().default([]),
+  linkedReportClientIds: z.array(z.string().trim().min(1).max(120)).max(50).optional().default([]),
+});
+
+export const UpdateLessonSchema = z.object({
+  unitClientId: z.string().trim().min(1).max(120).optional(),
+  title: z.string().trim().min(2, 'عنوان الدرس مطلوب').max(260).optional(),
+  summary: z.string().trim().max(2000).optional(),
+  orderIndex: z.number().int().min(0).max(5000).optional(),
+  studyStatus: z.enum(LESSON_STUDY_STATUS_VALUES).optional(),
+  contentJson: z.unknown().optional(),
+  plainText: z.string().max(500000).optional(),
+  extractedFormulas: z.array(ExtractedFormulaSchema).max(150).optional(),
+  quiz: z.array(LessonQuizItemSchema).max(50).optional(),
+  teachingPrep: TeachingPrepSchema.optional(),
+  references: z.array(ReportReferenceSchema).max(100).optional(),
+  notes: z.array(ReportNoteSchema).max(200).optional(),
+  linkedReportClientIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  isDeleted: z.boolean().optional(),
+});
+
+export const STUDY_SECTION_STATUS_VALUES = [
+  'not_started',
+  'studying',
+  'understood',
+] as const;
+
+export const StudyCheckQuestionSchema = z.object({
+  id: z.string().trim().min(1).max(100),
+  question: z.string().trim().min(2).max(800),
+  answer: z.string().trim().min(1).max(2000),
+});
+
+export const CreateStudyTopicSchema = z.object({
+  clientId: z.string().uuid('معرف الموضوع غير صالح').optional(),
+  title: z.string().trim().min(2, 'عنوان الموضوع مطلوب').max(240),
+  description: z.string().trim().max(2000).optional().default(''),
+  category: z.string().trim().min(1).max(80).optional().default('عام'),
+  accentColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'صيغة اللون غير صالحة')
+    .optional()
+    .default('#0F766E'),
+  tags: z.array(z.string().trim().min(1).max(40)).max(25).optional().default([]),
+  sourceAi: z.string().trim().max(60).optional().default('Gemini'),
+});
+
+export const UpdateStudyTopicSchema = z.object({
+  title: z.string().trim().min(2, 'عنوان الموضوع مطلوب').max(240).optional(),
+  description: z.string().trim().max(2000).optional(),
+  category: z.string().trim().min(1).max(80).optional(),
+  accentColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'صيغة اللون غير صالحة')
+    .optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
+  sourceAi: z.string().trim().max(60).optional(),
+  isDeleted: z.boolean().optional(),
+});
+
+export const CreateStudySectionSchema = z.object({
+  clientId: z.string().uuid('معرف الجزء الفرعي غير صالح').optional(),
+  topicClientId: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(2, 'عنوان الجزء الفرعي مطلوب').max(260),
+  tldr: z.string().trim().max(2000).optional().default(''),
+  orderIndex: z.number().int().min(0).max(5000).optional(),
+  status: z.enum(STUDY_SECTION_STATUS_VALUES).optional().default('not_started'),
+  contentJson: z.unknown().optional().default(null),
+  plainText: z.string().max(500000).optional().default(''),
+  keyTakeaways: z.array(z.string().trim().min(1).max(500)).max(30).optional().default([]),
+  quickCheck: z.array(StudyCheckQuestionSchema).max(30).optional().default([]),
+  notes: z.array(ReportNoteSchema).max(200).optional().default([]),
+  references: z.array(ReportReferenceSchema).max(100).optional().default([]),
+});
+
+export const UpdateStudySectionSchema = z.object({
+  title: z.string().trim().min(2, 'عنوان الجزء الفرعي مطلوب').max(260).optional(),
+  tldr: z.string().trim().max(2000).optional(),
+  orderIndex: z.number().int().min(0).max(5000).optional(),
+  status: z.enum(STUDY_SECTION_STATUS_VALUES).optional(),
+  contentJson: z.unknown().optional(),
+  plainText: z.string().max(500000).optional(),
+  keyTakeaways: z.array(z.string().trim().min(1).max(500)).max(30).optional(),
+  quickCheck: z.array(StudyCheckQuestionSchema).max(30).optional(),
+  notes: z.array(ReportNoteSchema).max(200).optional(),
+  references: z.array(ReportReferenceSchema).max(100).optional(),
+  isDeleted: z.boolean().optional(),
+});

@@ -84,7 +84,7 @@ export const EDITOR_TEXT_COLORS = [
   { color: '#15803D', label: 'إيجابي', previewHex: '#15803D' },
 ] as const;
 
-export type CalloutTone = 'info' | 'warning' | 'key' | 'example';
+export type CalloutTone = 'info' | 'warning' | 'key' | 'example' | 'youtube_tip';
 
 export const CALLOUT_TONE_META: Record<
   CalloutTone,
@@ -94,6 +94,7 @@ export const CALLOUT_TONE_META: Record<
   warning: { label: 'تنبيه' },
   key: { label: 'خلاصة مهمة' },
   example: { label: 'مثال عملي' },
+  youtube_tip: { label: 'توجيه للتصوير 🎬' },
 };
 
 export function formatArabicDate(isoDate: string): string {

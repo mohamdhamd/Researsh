@@ -7,20 +7,40 @@ import {
   requireAuthAndDb,
 } from '@/lib/api-helpers';
 import {
+  extractFormulasFromTipTapDoc,
+  extractPlainTextFromLessonDoc,
+} from '@/lib/courses/extract-formulas';
+import {
+  serializeCourse,
+  serializeCourseUnit,
   serializeFolder,
   serializeInboxItem,
+  serializeLesson,
   serializeReport,
+  serializeStudySection,
+  serializeStudyTopic,
 } from '@/lib/serializers';
 import {
+  ExtractedFormulaSchema,
+  LESSON_STUDY_STATUS_VALUES,
+  LessonQuizItemSchema,
   RecallCardSchema,
   ReportAttachmentSchema,
   ReportNoteSchema,
   ReportReferenceSchema,
   StructuredSummaryRecordSchema,
+  STUDY_SECTION_STATUS_VALUES,
+  StudyCheckQuestionSchema,
+  TeachingPrepSchema,
 } from '@/lib/validators';
+import { CourseModel } from '@/models/Course';
+import { CourseUnitModel } from '@/models/CourseUnit';
 import { FolderModel } from '@/models/Folder';
 import { InboxItemModel } from '@/models/InboxItem';
+import { LessonModel } from '@/models/Lesson';
 import { ReportModel } from '@/models/Report';
+import { StudySectionModel } from '@/models/StudySection';
+import { StudyTopicModel } from '@/models/StudyTopic';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -86,6 +106,98 @@ const SyncInboxChangeSchema = z.object({
   }),
 });
 
+const SyncCourseChangeSchema = z.object({
+  clientId: z.string().trim().min(1).max(120),
+  operation: z.enum(['upsert', 'delete']),
+  updatedAt: z.string().optional(),
+  payload: z.object({
+    title: z.string().trim().max(240).optional(),
+    description: z.string().trim().max(2000).optional(),
+    category: z.string().trim().max(80).optional(),
+    level: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
+    accentColor: z.string().trim().max(20).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
+    youtubeTarget: z.boolean().optional(),
+    isDeleted: z.boolean().optional(),
+  }),
+});
+
+const SyncCourseUnitChangeSchema = z.object({
+  clientId: z.string().trim().min(1).max(120),
+  operation: z.enum(['upsert', 'delete']),
+  updatedAt: z.string().optional(),
+  payload: z.object({
+    courseClientId: z.string().trim().max(120).optional(),
+    title: z.string().trim().max(240).optional(),
+    description: z.string().trim().max(1500).optional(),
+    orderIndex: z.number().int().min(0).max(5000).optional(),
+    isDeleted: z.boolean().optional(),
+  }),
+});
+
+const SyncLessonChangeSchema = z.object({
+  clientId: z.string().trim().min(1).max(120),
+  operation: z.enum(['upsert', 'delete']),
+  baseUpdatedAt: z.string().nullable().optional(),
+  updatedAt: z.string().optional(),
+  payload: z.object({
+    courseClientId: z.string().trim().max(120).optional(),
+    unitClientId: z.string().trim().max(120).optional(),
+    title: z.string().trim().max(260).optional(),
+    summary: z.string().trim().max(2000).optional(),
+    orderIndex: z.number().int().min(0).max(5000).optional(),
+    studyStatus: z.enum(LESSON_STUDY_STATUS_VALUES).optional(),
+    contentJson: z.unknown().optional(),
+    plainText: z.string().max(500000).optional(),
+    extractedFormulas: z.array(ExtractedFormulaSchema).max(150).optional(),
+    quiz: z.array(LessonQuizItemSchema).max(50).optional(),
+    teachingPrep: TeachingPrepSchema.optional(),
+    references: z.array(ReportReferenceSchema).max(100).optional(),
+    notes: z.array(ReportNoteSchema).max(200).optional(),
+    linkedReportClientIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+    isDeleted: z.boolean().optional(),
+  }),
+});
+
+const SyncStudyTopicChangeSchema = z.object({
+  clientId: z.string().trim().min(1).max(120),
+  operation: z.enum(['upsert', 'delete']),
+  updatedAt: z.string().optional(),
+  payload: z.object({
+    title: z.string().trim().max(240).optional(),
+    description: z.string().trim().max(2000).optional(),
+    category: z.string().trim().max(80).optional(),
+    accentColor: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
+    sourceAi: z.string().trim().max(60).optional(),
+    isDeleted: z.boolean().optional(),
+  }),
+});
+
+const SyncStudySectionChangeSchema = z.object({
+  clientId: z.string().trim().min(1).max(120),
+  operation: z.enum(['upsert', 'delete']),
+  updatedAt: z.string().optional(),
+  payload: z.object({
+    topicClientId: z.string().trim().min(1).max(120).optional(),
+    title: z.string().trim().max(260).optional(),
+    tldr: z.string().trim().max(2000).optional(),
+    orderIndex: z.number().int().min(0).max(5000).optional(),
+    status: z.enum(STUDY_SECTION_STATUS_VALUES).optional(),
+    contentJson: z.unknown().optional(),
+    plainText: z.string().max(500000).optional(),
+    keyTakeaways: z.array(z.string().trim().min(1).max(500)).max(30).optional(),
+    quickCheck: z.array(StudyCheckQuestionSchema).max(30).optional(),
+    notes: z.array(ReportNoteSchema).max(200).optional(),
+    references: z.array(ReportReferenceSchema).max(100).optional(),
+    isDeleted: z.boolean().optional(),
+  }),
+});
+
 const SyncRequestSchema = z.object({
   lastSyncedAt: z.string().nullable().optional().default(null),
   forceFullPull: z.boolean().optional().default(false),
@@ -94,9 +206,35 @@ const SyncRequestSchema = z.object({
       folders: z.array(SyncFolderChangeSchema).max(200).optional().default([]),
       reports: z.array(SyncReportChangeSchema).max(200).optional().default([]),
       inboxItems: z.array(SyncInboxChangeSchema).max(300).optional().default([]),
+      courses: z.array(SyncCourseChangeSchema).max(200).optional().default([]),
+      courseUnits: z
+        .array(SyncCourseUnitChangeSchema)
+        .max(400)
+        .optional()
+        .default([]),
+      lessons: z.array(SyncLessonChangeSchema).max(500).optional().default([]),
+      studyTopics: z
+        .array(SyncStudyTopicChangeSchema)
+        .max(300)
+        .optional()
+        .default([]),
+      studySections: z
+        .array(SyncStudySectionChangeSchema)
+        .max(600)
+        .optional()
+        .default([]),
     })
     .optional()
-    .default({ folders: [], reports: [], inboxItems: [] }),
+    .default({
+      folders: [],
+      reports: [],
+      inboxItems: [],
+      courses: [],
+      courseUnits: [],
+      lessons: [],
+      studyTopics: [],
+      studySections: [],
+    }),
 });
 
 export async function POST(request: Request) {
@@ -120,6 +258,11 @@ export async function POST(request: Request) {
     const touchedFolderIds = new Set<string>();
     const touchedReportIds = new Set<string>();
     const touchedInboxIds = new Set<string>();
+    const touchedCourseIds = new Set<string>();
+    const touchedUnitIds = new Set<string>();
+    const touchedLessonIds = new Set<string>();
+    const touchedStudyTopicIds = new Set<string>();
+    const touchedStudySectionIds = new Set<string>();
 
     // 1. Process pushed folder changes
     for (const fChange of changes.folders) {
@@ -441,6 +584,309 @@ export async function POST(request: Request) {
       );
     }
 
+    // 2c. Process pushed courses
+    for (const cChange of changes.courses) {
+      touchedCourseIds.add(cChange.clientId);
+      if (cChange.operation === 'delete') {
+        await CourseModel.findOneAndUpdate(
+          { userId: auth.userObjectId, clientId: cChange.clientId },
+          { $set: { isDeleted: true } }
+        );
+        await Promise.all([
+          CourseUnitModel.updateMany(
+            { userId: auth.userObjectId, courseClientId: cChange.clientId },
+            { $set: { isDeleted: true } }
+          ),
+          LessonModel.updateMany(
+            { userId: auth.userObjectId, courseClientId: cChange.clientId },
+            { $set: { isDeleted: true }, $inc: { version: 1 } }
+          ),
+        ]);
+        continue;
+      }
+
+      const courseSet: Record<string, unknown> = {
+        isDeleted: cChange.payload.isDeleted ?? false,
+      };
+      if (cChange.payload.title !== undefined) courseSet.title = cChange.payload.title;
+      if (cChange.payload.description !== undefined) {
+        courseSet.description = cChange.payload.description;
+      }
+      if (cChange.payload.category !== undefined) {
+        courseSet.category = cChange.payload.category;
+      }
+      if (cChange.payload.level !== undefined) courseSet.level = cChange.payload.level;
+      if (cChange.payload.accentColor !== undefined) {
+        courseSet.accentColor = cChange.payload.accentColor;
+      }
+      if (cChange.payload.tags !== undefined) {
+        courseSet.tags = Array.from(
+          new Set(cChange.payload.tags.map((t) => t.trim()).filter(Boolean))
+        );
+      }
+      if (cChange.payload.youtubeTarget !== undefined) {
+        courseSet.youtubeTarget = cChange.payload.youtubeTarget;
+      }
+
+      await CourseModel.findOneAndUpdate(
+        { userId: auth.userObjectId, clientId: cChange.clientId },
+        {
+          $set: courseSet,
+          $setOnInsert: {
+            clientId: cChange.clientId,
+            userId: auth.userObjectId,
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    // 2d. Process pushed course units
+    for (const uChange of changes.courseUnits) {
+      touchedUnitIds.add(uChange.clientId);
+      if (uChange.operation === 'delete') {
+        await CourseUnitModel.findOneAndUpdate(
+          { userId: auth.userObjectId, clientId: uChange.clientId },
+          { $set: { isDeleted: true } }
+        );
+        await LessonModel.updateMany(
+          { userId: auth.userObjectId, unitClientId: uChange.clientId },
+          { $set: { isDeleted: true }, $inc: { version: 1 } }
+        );
+        continue;
+      }
+
+      const unitSet: Record<string, unknown> = {
+        isDeleted: uChange.payload.isDeleted ?? false,
+      };
+      if (uChange.payload.courseClientId !== undefined) {
+        unitSet.courseClientId = uChange.payload.courseClientId;
+      }
+      if (uChange.payload.title !== undefined) unitSet.title = uChange.payload.title;
+      if (uChange.payload.description !== undefined) {
+        unitSet.description = uChange.payload.description;
+      }
+      if (uChange.payload.orderIndex !== undefined) {
+        unitSet.orderIndex = uChange.payload.orderIndex;
+      }
+
+      await CourseUnitModel.findOneAndUpdate(
+        { userId: auth.userObjectId, clientId: uChange.clientId },
+        {
+          $set: unitSet,
+          $setOnInsert: {
+            clientId: uChange.clientId,
+            userId: auth.userObjectId,
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    // 2e. Process pushed lessons cleanly
+    for (const lChange of changes.lessons) {
+      touchedLessonIds.add(lChange.clientId);
+      if (lChange.operation === 'delete') {
+        await LessonModel.findOneAndUpdate(
+          { userId: auth.userObjectId, clientId: lChange.clientId },
+          { $set: { isDeleted: true }, $inc: { version: 1 } }
+        );
+        continue;
+      }
+
+      const now = new Date();
+      const lessonSet: Record<string, unknown> = {
+        isDeleted: lChange.payload.isDeleted ?? false,
+      };
+      if (lChange.payload.courseClientId !== undefined) {
+        lessonSet.courseClientId = lChange.payload.courseClientId;
+      }
+      if (lChange.payload.unitClientId !== undefined) {
+        lessonSet.unitClientId = lChange.payload.unitClientId;
+      }
+      if (lChange.payload.title !== undefined) lessonSet.title = lChange.payload.title;
+      if (lChange.payload.summary !== undefined) {
+        lessonSet.summary = lChange.payload.summary;
+      }
+      if (lChange.payload.orderIndex !== undefined) {
+        lessonSet.orderIndex = lChange.payload.orderIndex;
+      }
+      if (lChange.payload.studyStatus !== undefined) {
+        lessonSet.studyStatus = lChange.payload.studyStatus;
+      }
+      if (lChange.payload.contentJson !== undefined) {
+        lessonSet.contentJson = lChange.payload.contentJson;
+        if (lChange.payload.extractedFormulas === undefined) {
+          lessonSet.extractedFormulas = extractFormulasFromTipTapDoc(
+            lChange.payload.contentJson
+          );
+        }
+        if (lChange.payload.plainText === undefined) {
+          lessonSet.plainText = extractPlainTextFromLessonDoc(
+            lChange.payload.contentJson
+          );
+        }
+      }
+      if (lChange.payload.plainText !== undefined) {
+        lessonSet.plainText = lChange.payload.plainText;
+      }
+      if (lChange.payload.extractedFormulas !== undefined) {
+        lessonSet.extractedFormulas = lChange.payload.extractedFormulas;
+      }
+      if (lChange.payload.quiz !== undefined) lessonSet.quiz = lChange.payload.quiz;
+      if (lChange.payload.teachingPrep !== undefined) {
+        lessonSet.teachingPrep = lChange.payload.teachingPrep;
+      }
+      if (lChange.payload.references !== undefined) {
+        lessonSet.references = lChange.payload.references.map((ref) => ({
+          ...ref,
+          createdAt: ref.createdAt ? new Date(ref.createdAt) : now,
+        }));
+      }
+      if (lChange.payload.notes !== undefined) {
+        lessonSet.notes = lChange.payload.notes.map((note) => ({
+          ...note,
+          createdAt: note.createdAt ? new Date(note.createdAt) : now,
+          updatedAt: note.updatedAt ? new Date(note.updatedAt) : now,
+        }));
+      }
+      if (lChange.payload.linkedReportClientIds !== undefined) {
+        lessonSet.linkedReportClientIds = lChange.payload.linkedReportClientIds;
+      }
+
+      await LessonModel.findOneAndUpdate(
+        { userId: auth.userObjectId, clientId: lChange.clientId },
+        {
+          $set: lessonSet,
+          $inc: { version: 1 },
+          $setOnInsert: {
+            clientId: lChange.clientId,
+            userId: auth.userObjectId,
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    // 2f. Process pushed study topics
+    for (const tChange of changes.studyTopics) {
+      touchedStudyTopicIds.add(tChange.clientId);
+      if (tChange.operation === 'delete') {
+        await StudyTopicModel.findOneAndUpdate(
+          { userId: auth.userObjectId, clientId: tChange.clientId },
+          { $set: { isDeleted: true } }
+        );
+        await StudySectionModel.updateMany(
+          { userId: auth.userObjectId, topicClientId: tChange.clientId },
+          { $set: { isDeleted: true }, $inc: { version: 1 } }
+        );
+        continue;
+      }
+
+      const topicSet: Record<string, unknown> = {
+        isDeleted: tChange.payload.isDeleted ?? false,
+      };
+      if (tChange.payload.title !== undefined) topicSet.title = tChange.payload.title;
+      if (tChange.payload.description !== undefined) {
+        topicSet.description = tChange.payload.description;
+      }
+      if (tChange.payload.category !== undefined) {
+        topicSet.category = tChange.payload.category;
+      }
+      if (tChange.payload.accentColor !== undefined) {
+        topicSet.accentColor = tChange.payload.accentColor;
+      }
+      if (tChange.payload.tags !== undefined) {
+        topicSet.tags = Array.from(
+          new Set(tChange.payload.tags.map((t) => t.trim()).filter(Boolean))
+        );
+      }
+      if (tChange.payload.sourceAi !== undefined) {
+        topicSet.sourceAi = tChange.payload.sourceAi;
+      }
+
+      await StudyTopicModel.findOneAndUpdate(
+        { userId: auth.userObjectId, clientId: tChange.clientId },
+        {
+          $set: topicSet,
+          $setOnInsert: {
+            clientId: tChange.clientId,
+            userId: auth.userObjectId,
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    // 2g. Process pushed study sections
+    for (const sChange of changes.studySections) {
+      touchedStudySectionIds.add(sChange.clientId);
+      if (sChange.operation === 'delete') {
+        await StudySectionModel.findOneAndUpdate(
+          { userId: auth.userObjectId, clientId: sChange.clientId },
+          { $set: { isDeleted: true }, $inc: { version: 1 } }
+        );
+        continue;
+      }
+
+      const now = new Date();
+      const secSet: Record<string, unknown> = {
+        isDeleted: sChange.payload.isDeleted ?? false,
+      };
+      if (sChange.payload.topicClientId !== undefined) {
+        secSet.topicClientId = sChange.payload.topicClientId;
+      }
+      if (sChange.payload.title !== undefined) secSet.title = sChange.payload.title;
+      if (sChange.payload.tldr !== undefined) secSet.tldr = sChange.payload.tldr;
+      if (sChange.payload.orderIndex !== undefined) {
+        secSet.orderIndex = sChange.payload.orderIndex;
+      }
+      if (sChange.payload.status !== undefined) secSet.status = sChange.payload.status;
+      if (sChange.payload.contentJson !== undefined) {
+        secSet.contentJson = sChange.payload.contentJson;
+        if (sChange.payload.plainText === undefined) {
+          secSet.plainText = extractPlainTextFromLessonDoc(
+            sChange.payload.contentJson
+          );
+        }
+      }
+      if (sChange.payload.plainText !== undefined) {
+        secSet.plainText = sChange.payload.plainText;
+      }
+      if (sChange.payload.keyTakeaways !== undefined) {
+        secSet.keyTakeaways = sChange.payload.keyTakeaways;
+      }
+      if (sChange.payload.quickCheck !== undefined) {
+        secSet.quickCheck = sChange.payload.quickCheck;
+      }
+      if (sChange.payload.notes !== undefined) {
+        secSet.notes = sChange.payload.notes.map((n) => ({
+          ...n,
+          createdAt: n.createdAt ? new Date(n.createdAt) : now,
+          updatedAt: n.updatedAt ? new Date(n.updatedAt) : now,
+        }));
+      }
+      if (sChange.payload.references !== undefined) {
+        secSet.references = sChange.payload.references.map((r) => ({
+          ...r,
+          createdAt: r.createdAt ? new Date(r.createdAt) : now,
+        }));
+      }
+
+      await StudySectionModel.findOneAndUpdate(
+        { userId: auth.userObjectId, clientId: sChange.clientId },
+        {
+          $set: secSet,
+          $inc: { version: 1 },
+          $setOnInsert: {
+            clientId: sChange.clientId,
+            userId: auth.userObjectId,
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
+
     // 3. Pull deltas cleanly (capture serverTime cleanly)
     const serverTime = new Date().toISOString();
     const sinceDate =
@@ -455,6 +901,21 @@ export async function POST(request: Request) {
       userId: auth.userObjectId,
     };
     const inboxFilter: Record<string, unknown> = {
+      userId: auth.userObjectId,
+    };
+    const courseFilter: Record<string, unknown> = {
+      userId: auth.userObjectId,
+    };
+    const unitFilter: Record<string, unknown> = {
+      userId: auth.userObjectId,
+    };
+    const lessonFilter: Record<string, unknown> = {
+      userId: auth.userObjectId,
+    };
+    const studyTopicFilter: Record<string, unknown> = {
+      userId: auth.userObjectId,
+    };
+    const studySectionFilter: Record<string, unknown> = {
       userId: auth.userObjectId,
     };
 
@@ -477,16 +938,67 @@ export async function POST(request: Request) {
           ? [{ clientId: { $in: Array.from(touchedInboxIds) } }]
           : []),
       ];
+      courseFilter.$or = [
+        { updatedAt: { $gt: validSince } },
+        ...(touchedCourseIds.size > 0
+          ? [{ clientId: { $in: Array.from(touchedCourseIds) } }]
+          : []),
+      ];
+      unitFilter.$or = [
+        { updatedAt: { $gt: validSince } },
+        ...(touchedUnitIds.size > 0
+          ? [{ clientId: { $in: Array.from(touchedUnitIds) } }]
+          : []),
+      ];
+      lessonFilter.$or = [
+        { updatedAt: { $gt: validSince } },
+        ...(touchedLessonIds.size > 0
+          ? [{ clientId: { $in: Array.from(touchedLessonIds) } }]
+          : []),
+      ];
+      studyTopicFilter.$or = [
+        { updatedAt: { $gt: validSince } },
+        ...(touchedStudyTopicIds.size > 0
+          ? [{ clientId: { $in: Array.from(touchedStudyTopicIds) } }]
+          : []),
+      ];
+      studySectionFilter.$or = [
+        { updatedAt: { $gt: validSince } },
+        ...(touchedStudySectionIds.size > 0
+          ? [{ clientId: { $in: Array.from(touchedStudySectionIds) } }]
+          : []),
+      ];
     } else {
       folderFilter.isDeleted = false;
       reportFilter.isDeleted = false;
       inboxFilter.isDeleted = false;
+      courseFilter.isDeleted = false;
+      unitFilter.isDeleted = false;
+      lessonFilter.isDeleted = false;
+      studyTopicFilter.isDeleted = false;
+      studySectionFilter.isDeleted = false;
     }
 
-    const [pulledFolders, pulledReports, pulledInboxItems] = await Promise.all([
+    const [
+      pulledFolders,
+      pulledReports,
+      pulledInboxItems,
+      pulledCourses,
+      pulledCourseUnits,
+      pulledLessons,
+      pulledStudyTopics,
+      pulledStudySections,
+    ] = await Promise.all([
       FolderModel.find(folderFilter).sort({ createdAt: 1 }).lean(),
       ReportModel.find(reportFilter).sort({ updatedAt: -1 }).lean(),
       InboxItemModel.find(inboxFilter).sort({ updatedAt: -1 }).lean(),
+      CourseModel.find(courseFilter).sort({ updatedAt: -1 }).lean(),
+      CourseUnitModel.find(unitFilter).sort({ orderIndex: 1, createdAt: 1 }).lean(),
+      LessonModel.find(lessonFilter).sort({ orderIndex: 1, createdAt: 1 }).lean(),
+      StudyTopicModel.find(studyTopicFilter).sort({ updatedAt: -1 }).lean(),
+      StudySectionModel.find(studySectionFilter)
+        .sort({ orderIndex: 1, createdAt: 1 })
+        .lean(),
     ]);
 
     return NextResponse.json(
@@ -496,6 +1008,13 @@ export async function POST(request: Request) {
         folders: pulledFolders.map((doc) => serializeFolder(doc)),
         reports: pulledReports.map((doc) => serializeReport(doc)),
         inboxItems: pulledInboxItems.map((doc) => serializeInboxItem(doc)),
+        courses: pulledCourses.map((doc) => serializeCourse(doc)),
+        courseUnits: pulledCourseUnits.map((doc) => serializeCourseUnit(doc)),
+        lessons: pulledLessons.map((doc) => serializeLesson(doc)),
+        studyTopics: pulledStudyTopics.map((doc) => serializeStudyTopic(doc)),
+        studySections: pulledStudySections.map((doc) =>
+          serializeStudySection(doc)
+        ),
         conflicts,
       },
       { status: 200 }

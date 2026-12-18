@@ -1,10 +1,15 @@
-const SHELL_CACHE = 'research-shell-v4';
-const STATIC_CACHE = 'research-static-v4';
+const SHELL_CACHE = 'research-shell-v6';
+const STATIC_CACHE = 'research-static-v6';
 
 const APP_SHELL_URLS = [
   '/',
   '/folders',
   '/inbox',
+  '/topics',
+  '/topics/offline',
+  '/courses',
+  '/courses/offline',
+  '/courses/offline/lessons/offline',
   '/reports/new',
   '/reports/offline',
   '/account',
@@ -106,6 +111,21 @@ self.addEventListener('fetch', (event) => {
           ) {
             const reportShell = await cache.match('/reports/offline');
             if (reportShell) return reportShell;
+          }
+
+          if (/^\/courses\/[^/]+\/lessons\/[^/]+/.test(url.pathname)) {
+            const lessonShell = await cache.match('/courses/offline/lessons/offline');
+            if (lessonShell) return lessonShell;
+          }
+
+          if (/^\/courses\/[^/]+/.test(url.pathname)) {
+            const courseShell = await cache.match('/courses/offline');
+            if (courseShell) return courseShell;
+          }
+
+          if (/^\/topics\/[^/]+/.test(url.pathname)) {
+            const topicShell = await cache.match('/topics/offline');
+            if (topicShell) return topicShell;
           }
 
           const rootShell = await cache.match('/');

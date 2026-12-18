@@ -3,10 +3,10 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  BookMarked,
   FileText,
-  FolderOpen,
+  GraduationCap,
   Inbox,
-  Sparkles,
   User,
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
@@ -24,10 +24,17 @@ export function MobileBottomNav() {
       badge: 0,
     },
     {
-      href: '/folders',
-      label: 'المجلدات',
-      icon: FolderOpen,
-      isActive: pathname === '/folders',
+      href: '/topics',
+      label: 'المذاكرة',
+      icon: BookMarked,
+      isActive: pathname.startsWith('/topics'),
+      badge: 0,
+    },
+    {
+      href: '/courses',
+      label: 'الكورسات',
+      icon: GraduationCap,
+      isActive: pathname.startsWith('/courses'),
       badge: 0,
     },
     {
@@ -36,13 +43,6 @@ export function MobileBottomNav() {
       icon: Inbox,
       isActive: pathname === '/inbox',
       badge: user ? openInboxCount : 0,
-    },
-    {
-      href: '/?ai=1',
-      label: 'بالـ AI',
-      icon: Sparkles,
-      isActive: false,
-      badge: 0,
     },
     {
       href: user ? '/account' : '/login',
@@ -65,17 +65,6 @@ export function MobileBottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              onClick={() => {
-                if (
-                  item.href === '/?ai=1' &&
-                  typeof window !== 'undefined' &&
-                  pathname === '/'
-                ) {
-                  window.dispatchEvent(
-                    new CustomEvent('open-ai-report-studio')
-                  );
-                }
-              }}
               className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-xs font-medium transition-colors ${
                 item.isActive
                   ? 'bg-[#0F766E]/10 text-[#0F766E] dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]'

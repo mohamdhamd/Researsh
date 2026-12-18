@@ -1,5 +1,15 @@
 import Dexie, { type Table } from 'dexie';
-import type { AuthUser, FolderItem, InboxItem, ReportItem } from '@/types';
+import type {
+  AuthUser,
+  CourseItem,
+  CourseUnitItem,
+  FolderItem,
+  InboxItem,
+  LessonItem,
+  ReportItem,
+  StudySectionItem,
+  StudyTopicItem,
+} from '@/types';
 
 export type LocalSyncStatus = 'synced' | 'pending';
 export type MediaUploadStatus =
@@ -20,6 +30,31 @@ export interface LocalFolderRecord extends FolderItem {
 }
 
 export interface LocalInboxRecord extends InboxItem {
+  syncStatus: LocalSyncStatus;
+  baseUpdatedAt: string | null;
+}
+
+export interface LocalCourseRecord extends CourseItem {
+  syncStatus: LocalSyncStatus;
+  baseUpdatedAt: string | null;
+}
+
+export interface LocalCourseUnitRecord extends CourseUnitItem {
+  syncStatus: LocalSyncStatus;
+  baseUpdatedAt: string | null;
+}
+
+export interface LocalLessonRecord extends LessonItem {
+  syncStatus: LocalSyncStatus;
+  baseUpdatedAt: string | null;
+}
+
+export interface LocalStudyTopicRecord extends StudyTopicItem {
+  syncStatus: LocalSyncStatus;
+  baseUpdatedAt: string | null;
+}
+
+export interface LocalStudySectionRecord extends StudySectionItem {
   syncStatus: LocalSyncStatus;
   baseUpdatedAt: string | null;
 }
@@ -70,7 +105,15 @@ export interface ReportAudioFileRecord {
 export interface SyncQueueItem {
   id?: number;
   userId: string;
-  entityType: 'report' | 'folder' | 'inbox';
+  entityType:
+    | 'report'
+    | 'folder'
+    | 'inbox'
+    | 'course'
+    | 'courseUnit'
+    | 'lesson'
+    | 'studyTopic'
+    | 'studySection';
   clientId: string;
   operation: 'upsert' | 'delete';
   payload: Record<string, unknown>;
@@ -88,6 +131,11 @@ export class ResearchOfflineDB extends Dexie {
   reports!: Table<LocalReportRecord, string>;
   folders!: Table<LocalFolderRecord, string>;
   inboxItems!: Table<LocalInboxRecord, string>;
+  courses!: Table<LocalCourseRecord, string>;
+  courseUnits!: Table<LocalCourseUnitRecord, string>;
+  lessons!: Table<LocalLessonRecord, string>;
+  studyTopics!: Table<LocalStudyTopicRecord, string>;
+  studySections!: Table<LocalStudySectionRecord, string>;
   syncQueue!: Table<SyncQueueItem, number>;
   meta!: Table<MetaRecord, string>;
   mediaBlobs!: Table<MediaBlobRecord, string>;
@@ -131,6 +179,48 @@ export class ResearchOfflineDB extends Dexie {
         'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
       folders: 'clientId, userId, updatedAt, isDeleted, syncStatus',
       inboxItems: 'clientId, userId, status, updatedAt, isDeleted, syncStatus',
+      syncQueue: '++id, userId, entityType, clientId, operation, createdAt',
+      meta: 'key',
+      mediaBlobs: 'attachmentId, userId, reportClientId, uploadStatus, cachedAt',
+      audioSegments:
+        'key, [userId+reportClientId], userId, reportClientId, nodeId, blockIndex, createdAt',
+      reportAudioFiles:
+        'id, [userId+reportClientId], userId, reportClientId, uploadStatus, createdAt',
+    });
+
+    this.version(5).stores({
+      reports:
+        'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
+      folders: 'clientId, userId, updatedAt, isDeleted, syncStatus',
+      inboxItems: 'clientId, userId, status, updatedAt, isDeleted, syncStatus',
+      courses: 'clientId, userId, category, updatedAt, isDeleted, syncStatus',
+      courseUnits:
+        'clientId, userId, courseClientId, orderIndex, updatedAt, isDeleted, syncStatus',
+      lessons:
+        'clientId, userId, courseClientId, unitClientId, orderIndex, studyStatus, updatedAt, isDeleted, syncStatus',
+      syncQueue: '++id, userId, entityType, clientId, operation, createdAt',
+      meta: 'key',
+      mediaBlobs: 'attachmentId, userId, reportClientId, uploadStatus, cachedAt',
+      audioSegments:
+        'key, [userId+reportClientId], userId, reportClientId, nodeId, blockIndex, createdAt',
+      reportAudioFiles:
+        'id, [userId+reportClientId], userId, reportClientId, uploadStatus, createdAt',
+    });
+
+    this.version(6).stores({
+      reports:
+        'clientId, userId, folderId, status, updatedAt, isDeleted, syncStatus',
+      folders: 'clientId, userId, updatedAt, isDeleted, syncStatus',
+      inboxItems: 'clientId, userId, status, updatedAt, isDeleted, syncStatus',
+      courses: 'clientId, userId, category, updatedAt, isDeleted, syncStatus',
+      courseUnits:
+        'clientId, userId, courseClientId, orderIndex, updatedAt, isDeleted, syncStatus',
+      lessons:
+        'clientId, userId, courseClientId, unitClientId, orderIndex, studyStatus, updatedAt, isDeleted, syncStatus',
+      studyTopics:
+        'clientId, userId, category, updatedAt, isDeleted, syncStatus',
+      studySections:
+        'clientId, userId, topicClientId, orderIndex, status, updatedAt, isDeleted, syncStatus',
       syncQueue: '++id, userId, entityType, clientId, operation, createdAt',
       meta: 'key',
       mediaBlobs: 'attachmentId, userId, reportClientId, uploadStatus, cachedAt',

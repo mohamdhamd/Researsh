@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
+  BookMarked,
   FileText,
   FolderOpen,
+  GraduationCap,
   Inbox,
   Layers,
   LogOut,
@@ -52,6 +54,30 @@ export function DesktopSidebar() {
         >
           <FileText className="h-4 w-4 shrink-0" />
           <span>مكتبة التقارير</span>
+        </Link>
+
+        <Link
+          href="/topics"
+          className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-medium transition-colors ${
+            pathname.startsWith('/topics')
+              ? 'bg-[#0F766E]/10 text-[#0F766E] dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]'
+              : 'text-[#374151] hover:bg-[#F3F4F6] dark:text-[#D1D5DB] dark:hover:bg-[#1A1E28]'
+          }`}
+        >
+          <BookMarked className="h-4 w-4 shrink-0" />
+          <span>مواضيع المذاكرة</span>
+        </Link>
+
+        <Link
+          href="/courses"
+          className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-medium transition-colors ${
+            pathname.startsWith('/courses')
+              ? 'bg-[#0F766E]/10 text-[#0F766E] dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]'
+              : 'text-[#374151] hover:bg-[#F3F4F6] dark:text-[#D1D5DB] dark:hover:bg-[#1A1E28]'
+          }`}
+        >
+          <GraduationCap className="h-4 w-4 shrink-0" />
+          <span>الكورسات</span>
         </Link>
 
         <Link

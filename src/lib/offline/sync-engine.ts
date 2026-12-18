@@ -3,13 +3,27 @@ import {
   getLastSyncedAtMeta,
   getOfflineDb,
   META_KEYS,
+  type LocalCourseRecord,
+  type LocalCourseUnitRecord,
   type LocalFolderRecord,
   type LocalInboxRecord,
+  type LocalLessonRecord,
   type LocalReportRecord,
+  type LocalStudySectionRecord,
+  type LocalStudyTopicRecord,
   type SyncQueueItem,
 } from '@/lib/offline/db';
 import { flushPendingMediaUploads } from '@/lib/offline/media-vault';
-import type { FolderItem, InboxItem, ReportItem } from '@/types';
+import type {
+  CourseItem,
+  CourseUnitItem,
+  FolderItem,
+  InboxItem,
+  LessonItem,
+  ReportItem,
+  StudySectionItem,
+  StudyTopicItem,
+} from '@/types';
 
 export interface SyncConflictInfo {
   originalClientId: string;
@@ -37,6 +51,11 @@ interface SyncApiResponse {
   folders?: FolderItem[];
   reports?: ReportItem[];
   inboxItems?: InboxItem[];
+  courses?: CourseItem[];
+  courseUnits?: CourseUnitItem[];
+  lessons?: LessonItem[];
+  studyTopics?: StudyTopicItem[];
+  studySections?: StudySectionItem[];
   conflicts?: SyncConflictInfo[];
   syncedFolderIds?: string[];
   syncedReportIds?: string[];
@@ -90,12 +109,27 @@ function coalesceQueuedChanges(items: SyncQueueItem[]) {
   const folderChanges = new Map<string, SyncQueueItem>();
   const reportChanges = new Map<string, SyncQueueItem>();
   const inboxChanges = new Map<string, SyncQueueItem>();
+  const courseChanges = new Map<string, SyncQueueItem>();
+  const unitChanges = new Map<string, SyncQueueItem>();
+  const lessonChanges = new Map<string, SyncQueueItem>();
+  const studyTopicChanges = new Map<string, SyncQueueItem>();
+  const studySectionChanges = new Map<string, SyncQueueItem>();
 
   for (const item of items) {
     if (item.entityType === 'folder') {
       folderChanges.set(item.clientId, item);
     } else if (item.entityType === 'inbox') {
       inboxChanges.set(item.clientId, item);
+    } else if (item.entityType === 'course') {
+      courseChanges.set(item.clientId, item);
+    } else if (item.entityType === 'courseUnit') {
+      unitChanges.set(item.clientId, item);
+    } else if (item.entityType === 'lesson') {
+      lessonChanges.set(item.clientId, item);
+    } else if (item.entityType === 'studyTopic') {
+      studyTopicChanges.set(item.clientId, item);
+    } else if (item.entityType === 'studySection') {
+      studySectionChanges.set(item.clientId, item);
     } else {
       reportChanges.set(item.clientId, item);
     }
@@ -119,6 +153,40 @@ function coalesceQueuedChanges(items: SyncQueueItem[]) {
       updatedAt: item.createdAt,
     })),
     inboxItems: Array.from(inboxChanges.values()).map((item) => ({
+      clientId: item.clientId,
+      operation: item.operation,
+      payload: item.payload,
+      updatedAt: item.createdAt,
+    })),
+    courses: Array.from(courseChanges.values()).map((item) => ({
+      clientId: item.clientId,
+      operation: item.operation,
+      payload: item.payload,
+      updatedAt: item.createdAt,
+    })),
+    courseUnits: Array.from(unitChanges.values()).map((item) => ({
+      clientId: item.clientId,
+      operation: item.operation,
+      payload: item.payload,
+      updatedAt: item.createdAt,
+    })),
+    lessons: Array.from(lessonChanges.values()).map((item) => ({
+      clientId: item.clientId,
+      operation: item.operation,
+      baseUpdatedAt:
+        typeof item.payload.baseUpdatedAt === 'string'
+          ? item.payload.baseUpdatedAt
+          : null,
+      payload: item.payload,
+      updatedAt: item.createdAt,
+    })),
+    studyTopics: Array.from(studyTopicChanges.values()).map((item) => ({
+      clientId: item.clientId,
+      operation: item.operation,
+      payload: item.payload,
+      updatedAt: item.createdAt,
+    })),
+    studySections: Array.from(studySectionChanges.values()).map((item) => ({
       clientId: item.clientId,
       operation: item.operation,
       payload: item.payload,
@@ -252,6 +320,17 @@ export async function runFullSync(options?: {
       const pulledInboxItems = Array.isArray(data.inboxItems)
         ? data.inboxItems
         : [];
+      const pulledCourses = Array.isArray(data.courses) ? data.courses : [];
+      const pulledUnits = Array.isArray(data.courseUnits)
+        ? data.courseUnits
+        : [];
+      const pulledLessons = Array.isArray(data.lessons) ? data.lessons : [];
+      const pulledStudyTopics = Array.isArray(data.studyTopics)
+        ? data.studyTopics
+        : [];
+      const pulledStudySections = Array.isArray(data.studySections)
+        ? data.studySections
+        : [];
       const conflicts = Array.isArray(data.conflicts) ? data.conflicts : [];
       const serverTime = data.serverTime ?? new Date().toISOString();
 
@@ -259,11 +338,18 @@ export async function runFullSync(options?: {
       // and never overwrite records that received newer local edits while in flight.
       await db.transaction(
         'rw',
-        db.reports,
-        db.folders,
-        db.inboxItems,
-        db.syncQueue,
-        db.meta,
+        [
+          db.reports,
+          db.folders,
+          db.inboxItems,
+          db.courses,
+          db.courseUnits,
+          db.lessons,
+          db.studyTopics,
+          db.studySections,
+          db.syncQueue,
+          db.meta,
+        ],
         async () => {
           if (sentQueueIds.length > 0) {
             // Only remove queue items that weren't updated after our snapshot
@@ -297,6 +383,31 @@ export async function runFullSync(options?: {
           const stillPendingInbox = new Set(
             remainingQueue
               .filter((q) => q.entityType === 'inbox')
+              .map((q) => q.clientId)
+          );
+          const stillPendingCourses = new Set(
+            remainingQueue
+              .filter((q) => q.entityType === 'course')
+              .map((q) => q.clientId)
+          );
+          const stillPendingUnits = new Set(
+            remainingQueue
+              .filter((q) => q.entityType === 'courseUnit')
+              .map((q) => q.clientId)
+          );
+          const stillPendingLessons = new Set(
+            remainingQueue
+              .filter((q) => q.entityType === 'lesson')
+              .map((q) => q.clientId)
+          );
+          const stillPendingTopics = new Set(
+            remainingQueue
+              .filter((q) => q.entityType === 'studyTopic')
+              .map((q) => q.clientId)
+          );
+          const stillPendingSections = new Set(
+            remainingQueue
+              .filter((q) => q.entityType === 'studySection')
               .map((q) => q.clientId)
           );
 
@@ -345,6 +456,81 @@ export async function runFullSync(options?: {
             }
           }
 
+          if (pulledCourses.length > 0) {
+            const courseRecords: LocalCourseRecord[] = pulledCourses
+              .filter((c) => !stillPendingCourses.has(c.clientId))
+              .map((c) => ({
+                ...c,
+                syncStatus: 'synced',
+                baseUpdatedAt: c.updatedAt,
+              }));
+            if (courseRecords.length > 0) {
+              await db.courses.bulkPut(courseRecords);
+            }
+          }
+
+          if (pulledUnits.length > 0) {
+            const unitRecords: LocalCourseUnitRecord[] = pulledUnits
+              .filter((u) => !stillPendingUnits.has(u.clientId))
+              .map((u) => ({
+                ...u,
+                syncStatus: 'synced',
+                baseUpdatedAt: u.updatedAt,
+              }));
+            if (unitRecords.length > 0) {
+              await db.courseUnits.bulkPut(unitRecords);
+            }
+          }
+
+          if (pulledLessons.length > 0) {
+            const lessonRecords: LocalLessonRecord[] = pulledLessons
+              .filter((l) => !stillPendingLessons.has(l.clientId))
+              .map((l) => ({
+                ...l,
+                extractedFormulas: l.extractedFormulas ?? [],
+                quiz: l.quiz ?? [],
+                teachingPrep: l.teachingPrep ?? {},
+                references: l.references ?? [],
+                notes: l.notes ?? [],
+                linkedReportClientIds: l.linkedReportClientIds ?? [],
+                syncStatus: 'synced',
+                baseUpdatedAt: l.updatedAt,
+              }));
+            if (lessonRecords.length > 0) {
+              await db.lessons.bulkPut(lessonRecords);
+            }
+          }
+
+          if (pulledStudyTopics.length > 0) {
+            const topicRecords: LocalStudyTopicRecord[] = pulledStudyTopics
+              .filter((t) => !stillPendingTopics.has(t.clientId))
+              .map((t) => ({
+                ...t,
+                syncStatus: 'synced',
+                baseUpdatedAt: t.updatedAt,
+              }));
+            if (topicRecords.length > 0) {
+              await db.studyTopics.bulkPut(topicRecords);
+            }
+          }
+
+          if (pulledStudySections.length > 0) {
+            const secRecords: LocalStudySectionRecord[] = pulledStudySections
+              .filter((s) => !stillPendingSections.has(s.clientId))
+              .map((s) => ({
+                ...s,
+                keyTakeaways: s.keyTakeaways ?? [],
+                quickCheck: s.quickCheck ?? [],
+                notes: s.notes ?? [],
+                references: s.references ?? [],
+                syncStatus: 'synced',
+                baseUpdatedAt: s.updatedAt,
+              }));
+            if (secRecords.length > 0) {
+              await db.studySections.bulkPut(secRecords);
+            }
+          }
+
           await db.meta.put({
             key: META_KEYS.lastSyncedAtForUser(targetUserId),
             value: serverTime,
@@ -361,9 +547,21 @@ export async function runFullSync(options?: {
         pushedCount:
           changes.folders.length +
           changes.reports.length +
-          changes.inboxItems.length,
+          changes.inboxItems.length +
+          changes.courses.length +
+          changes.courseUnits.length +
+          changes.lessons.length +
+          changes.studyTopics.length +
+          changes.studySections.length,
         pulledCount:
-          pulledFolders.length + pulledReports.length + pulledInboxItems.length,
+          pulledFolders.length +
+          pulledReports.length +
+          pulledInboxItems.length +
+          pulledCourses.length +
+          pulledUnits.length +
+          pulledLessons.length +
+          pulledStudyTopics.length +
+          pulledStudySections.length,
         conflicts,
         serverTime,
       };

@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
   Bold,
+  BookOpen,
+  Calculator,
   Eraser,
   Heading1,
   Heading2,
@@ -17,6 +19,7 @@ import {
   Palette,
   Quote,
   Redo2,
+  Sigma,
   Table2,
   Underline as UnderlineIcon,
   Undo2,
@@ -25,13 +28,19 @@ import {
   EDITOR_TEXT_COLORS,
   SEMANTIC_HIGHLIGHTS,
 } from '@/lib/report-constants';
+import type { CourseBlockKind } from '@/components/courses/blocks/course-extensions';
 
 interface EditorToolbarProps {
   editor: Editor | null;
   onInsertImage?: () => void;
+  onInsertCourseBlock?: (kind: CourseBlockKind) => void;
 }
 
-export function EditorToolbar({ editor, onInsertImage }: EditorToolbarProps) {
+export function EditorToolbar({
+  editor,
+  onInsertImage,
+  onInsertCourseBlock,
+}: EditorToolbarProps) {
   const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | null>(null);
 
   if (!editor) return null;
@@ -267,6 +276,51 @@ export function EditorToolbar({ editor, onInsertImage }: EditorToolbarProps) {
           </button>
         )}
       </div>
+
+      {/* Accounting & Educational Course Blocks Row (Lesson Editor only) */}
+      {onInsertCourseBlock && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#E5E7EB] pt-2 dark:border-[#262B38]">
+          <span className="px-1.5 text-xs font-bold text-[#6B7280] dark:text-[#9CA3AF]">
+            عناصر الدرس:
+          </span>
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => onInsertCourseBlock('formulaBlock')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3 text-xs font-semibold text-[#111827] transition-colors hover:border-[#0F766E]/40 hover:bg-[#0F766E]/10 hover:text-[#0F766E] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:hover:border-[#14B8A6]/40 dark:hover:text-[#14B8A6]"
+          >
+            <Sigma className="h-4 w-4 text-[#0F766E] dark:text-[#14B8A6]" />
+            <span>معادلة</span>
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => onInsertCourseBlock('journalEntryBlock')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3 text-xs font-semibold text-[#111827] transition-colors hover:border-[#0F766E]/40 hover:bg-[#0F766E]/10 hover:text-[#0F766E] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:hover:border-[#14B8A6]/40 dark:hover:text-[#14B8A6]"
+          >
+            <BookOpen className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+            <span>قيد يومية</span>
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => onInsertCourseBlock('workedExampleBlock')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3 text-xs font-semibold text-[#111827] transition-colors hover:border-[#0F766E]/40 hover:bg-[#0F766E]/10 hover:text-[#0F766E] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:hover:border-[#14B8A6]/40 dark:hover:text-[#14B8A6]"
+          >
+            <Calculator className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <span>مثال محلول</span>
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => onInsertCourseBlock('financialTableBlock')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3 text-xs font-semibold text-[#111827] transition-colors hover:border-[#0F766E]/40 hover:bg-[#0F766E]/10 hover:text-[#0F766E] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6] dark:hover:border-[#14B8A6]/40 dark:hover:text-[#14B8A6]"
+          >
+            <Table2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <span>جدول مالي</span>
+          </button>
+        </div>
+      )}
 
       {/* Curated Text Color Palette Row */}
       {openMenu === 'color' && (

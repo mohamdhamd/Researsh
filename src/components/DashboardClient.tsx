@@ -22,6 +22,7 @@ import {
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
 import { AiReportStudioModal } from '@/components/ai/AiReportStudioModal';
+import { ResumeCourseCard } from '@/components/dashboard/ResumeCourseCard';
 import { ReviewReminderStrip } from '@/components/dashboard/ReviewReminderStrip';
 import { ImportFileModal } from '@/components/files/ImportFileModal';
 import type { ConvertedReportPayload } from '@/lib/import-to-tiptap';
@@ -348,6 +349,9 @@ export function DashboardClient({
           </p>
         </div>
       </section>
+
+      {/* Quick Resume Active Course Lesson */}
+      <ResumeCourseCard userId={user?.id} />
 
       {/* 7-Day Active Recall Reminder Strip */}
       <ReviewReminderStrip reports={reports} />

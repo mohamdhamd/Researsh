@@ -34,6 +34,7 @@
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "jose": "^6.2.19",
+    "katex": "^0.19.1",
     "lucide-react": "^1.86.0",
     "mongoose": "^9.13.2",
     "next": "^16.5.0",
@@ -45,6 +46,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.11",
     "@types/bcryptjs": "^2.4.6",
+    "@types/katex": "^0.16.8",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

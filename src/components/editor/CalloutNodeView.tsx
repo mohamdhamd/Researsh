@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { AlertTriangle, BookOpen, Info, Lightbulb, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, Film, Info, Lightbulb, Trash2 } from 'lucide-react';
 import { CALLOUT_TONE_META, type CalloutTone } from '@/lib/report-constants';
 
 const TONE_CLASSES: Record<
@@ -33,9 +33,15 @@ const TONE_CLASSES: Record<
     badge: 'text-violet-900 dark:text-violet-200',
     icon: BookOpen,
   },
+  youtube_tip: {
+    wrapper:
+      'border-[#FBCFE8] border-s-[#DB2777] bg-[#FDF2F8] dark:border-pink-800/60 dark:border-s-pink-400 dark:bg-pink-950/35',
+    badge: 'text-pink-900 dark:text-pink-200',
+    icon: Film,
+  },
 };
 
-const TONE_ORDER: CalloutTone[] = ['info', 'warning', 'key', 'example'];
+const TONE_ORDER: CalloutTone[] = ['info', 'warning', 'key', 'example', 'youtube_tip'];
 
 export function CalloutNodeView({
   node,
@@ -45,7 +51,10 @@ export function CalloutNodeView({
 }: NodeViewProps) {
   const rawTone = String(node.attrs.tone ?? 'info');
   const tone: CalloutTone =
-    rawTone === 'warning' || rawTone === 'key' || rawTone === 'example'
+    rawTone === 'warning' ||
+    rawTone === 'key' ||
+    rawTone === 'example' ||
+    rawTone === 'youtube_tip'
       ? rawTone
       : 'info';
   const style = TONE_CLASSES[tone];

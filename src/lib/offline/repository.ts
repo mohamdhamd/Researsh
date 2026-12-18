@@ -32,9 +32,17 @@ function createLocalUuid(): string {
   return `loc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function enqueueOrCoalesce(params: {
+export async function enqueueOrCoalesce(params: {
   userId: string;
-  entityType: 'report' | 'folder' | 'inbox';
+  entityType:
+    | 'report'
+    | 'folder'
+    | 'inbox'
+    | 'course'
+    | 'courseUnit'
+    | 'lesson'
+    | 'studyTopic'
+    | 'studySection';
   clientId: string;
   operation: 'upsert' | 'delete';
   payload: Record<string, unknown>;
@@ -989,6 +997,11 @@ export async function clearSensitiveIndexedDbData(): Promise<void> {
       db.reports,
       db.folders,
       db.inboxItems,
+      db.courses,
+      db.courseUnits,
+      db.lessons,
+      db.studyTopics,
+      db.studySections,
       db.syncQueue,
       db.meta,
       db.mediaBlobs,
@@ -999,6 +1012,11 @@ export async function clearSensitiveIndexedDbData(): Promise<void> {
       await db.reports.clear();
       await db.folders.clear();
       await db.inboxItems.clear();
+      await db.courses.clear();
+      await db.courseUnits.clear();
+      await db.lessons.clear();
+      await db.studyTopics.clear();
+      await db.studySections.clear();
       await db.syncQueue.clear();
       await db.meta.clear();
       await db.mediaBlobs.clear();

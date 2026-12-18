@@ -1,16 +1,28 @@
 import mongoose from 'mongoose';
 import type { ZodError } from 'zod';
 import type {
+  CourseItem,
+  CourseLevel,
+  CourseUnitItem,
+  ExtractedFormulaItem,
   FolderItem,
   InboxItem,
   InboxItemKind,
   InboxItemStatus,
+  LessonItem,
+  LessonQuizItem,
+  LessonStudyStatus,
   RecallCardItem,
   ReportAttachmentItem,
   ReportItem,
   ReportNoteItem,
   ReportReferenceItem,
   StructuredSummary,
+  StudyCheckQuestionItem,
+  StudySectionItem,
+  StudySectionStatus,
+  StudyTopicItem,
+  TeachingPrepItem,
 } from '@/types';
 
 interface RawFolderDoc {
@@ -241,6 +253,270 @@ export function serializeInboxItem(doc: RawInboxItemDoc): InboxItem {
     inlineThumbnail: doc.inlineThumbnail ?? '',
     status: doc.status ?? 'open',
     convertedReportClientId: doc.convertedReportClientId ?? null,
+    isDeleted: Boolean(doc.isDeleted),
+    createdAt: toIsoString(doc.createdAt),
+    updatedAt: toIsoString(doc.updatedAt),
+  };
+}
+
+interface RawCourseDoc {
+  _id: unknown;
+  clientId: string;
+  userId: unknown;
+  title: string;
+  description?: string;
+  category?: string;
+  level?: CourseLevel;
+  accentColor?: string;
+  tags?: string[];
+  youtubeTarget?: boolean;
+  isDeleted?: boolean;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}
+
+interface RawCourseUnitDoc {
+  _id: unknown;
+  clientId: string;
+  userId: unknown;
+  courseClientId: string;
+  title: string;
+  description?: string;
+  orderIndex?: number;
+  isDeleted?: boolean;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}
+
+interface RawLessonDoc {
+  _id: unknown;
+  clientId: string;
+  userId: unknown;
+  courseClientId: string;
+  unitClientId: string;
+  title: string;
+  summary?: string;
+  orderIndex?: number;
+  studyStatus?: LessonStudyStatus;
+  contentJson?: unknown;
+  plainText?: string;
+  extractedFormulas?: ExtractedFormulaItem[];
+  quiz?: LessonQuizItem[];
+  teachingPrep?: TeachingPrepItem;
+  references?: RawReferenceDoc[];
+  notes?: RawNoteDoc[];
+  linkedReportClientIds?: string[];
+  version?: number;
+  isDeleted?: boolean;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}
+
+export function serializeCourse(doc: RawCourseDoc): CourseItem {
+  return {
+    _id: String(doc._id),
+    clientId: doc.clientId,
+    userId: String(doc.userId),
+    title: doc.title,
+    description: doc.description ?? '',
+    category: doc.category ?? 'محاسبة مالية',
+    level: doc.level ?? 'beginner',
+    accentColor: doc.accentColor ?? '#0F766E',
+    tags: Array.isArray(doc.tags) ? doc.tags : [],
+    youtubeTarget: doc.youtubeTarget ?? true,
+    isDeleted: Boolean(doc.isDeleted),
+    createdAt: toIsoString(doc.createdAt),
+    updatedAt: toIsoString(doc.updatedAt),
+  };
+}
+
+export function serializeCourseUnit(doc: RawCourseUnitDoc): CourseUnitItem {
+  return {
+    _id: String(doc._id),
+    clientId: doc.clientId,
+    userId: String(doc.userId),
+    courseClientId: doc.courseClientId,
+    title: doc.title,
+    description: doc.description ?? '',
+    orderIndex: typeof doc.orderIndex === 'number' ? doc.orderIndex : 0,
+    isDeleted: Boolean(doc.isDeleted),
+    createdAt: toIsoString(doc.createdAt),
+    updatedAt: toIsoString(doc.updatedAt),
+  };
+}
+
+export function serializeLesson(doc: RawLessonDoc): LessonItem {
+  return {
+    _id: String(doc._id),
+    clientId: doc.clientId,
+    userId: String(doc.userId),
+    courseClientId: doc.courseClientId,
+    unitClientId: doc.unitClientId,
+    title: doc.title,
+    summary: doc.summary ?? '',
+    orderIndex: typeof doc.orderIndex === 'number' ? doc.orderIndex : 0,
+    studyStatus: doc.studyStatus ?? 'not_started',
+    contentJson: doc.contentJson ?? null,
+    plainText: doc.plainText ?? '',
+    extractedFormulas: Array.isArray(doc.extractedFormulas)
+      ? doc.extractedFormulas.map((f) => ({
+          id: f.id,
+          nameAr: f.nameAr,
+          nameEn: f.nameEn ?? '',
+          latex: f.latex ?? '',
+          variables: Array.isArray(f.variables) ? f.variables : [],
+          practicalMeaning: f.practicalMeaning ?? '',
+        }))
+      : [],
+    quiz: Array.isArray(doc.quiz)
+      ? doc.quiz.map((q) => ({
+          id: q.id,
+          question: q.question,
+          options: Array.isArray(q.options) ? q.options : [],
+          correctIndex: typeof q.correctIndex === 'number' ? q.correctIndex : 0,
+          explanation: q.explanation ?? '',
+          lastAnswerIndex:
+            typeof q.lastAnswerIndex === 'number' ? q.lastAnswerIndex : null,
+        }))
+      : [],
+    teachingPrep: doc.teachingPrep
+      ? {
+          hook: doc.teachingPrep.hook ?? '',
+          realLifeAnalogy: doc.teachingPrep.realLifeAnalogy ?? '',
+          visualSlideIdeas: Array.isArray(doc.teachingPrep.visualSlideIdeas)
+            ? doc.teachingPrep.visualSlideIdeas
+            : [],
+          commonMistakes: Array.isArray(doc.teachingPrep.commonMistakes)
+            ? doc.teachingPrep.commonMistakes
+            : [],
+          scriptNotes: doc.teachingPrep.scriptNotes ?? '',
+          estimatedMinutes: doc.teachingPrep.estimatedMinutes,
+        }
+      : {},
+    references: Array.isArray(doc.references)
+      ? doc.references.map((ref) => ({
+          id: ref.id,
+          title: ref.title,
+          url: ref.url ?? '',
+          type: ref.type ?? 'article',
+          summary: ref.summary ?? '',
+          createdAt: toIsoString(ref.createdAt),
+        }))
+      : [],
+    notes: Array.isArray(doc.notes)
+      ? doc.notes.map((note) => ({
+          id: note.id,
+          quote: note.quote ?? '',
+          noteText: note.noteText,
+          color: note.color ?? '#FDE68A',
+          createdAt: toIsoString(note.createdAt),
+          updatedAt: toIsoString(note.updatedAt),
+        }))
+      : [],
+    linkedReportClientIds: Array.isArray(doc.linkedReportClientIds)
+      ? doc.linkedReportClientIds.map((id) => String(id)).filter(Boolean)
+      : [],
+    version: typeof doc.version === 'number' ? doc.version : 1,
+    isDeleted: Boolean(doc.isDeleted),
+    createdAt: toIsoString(doc.createdAt),
+    updatedAt: toIsoString(doc.updatedAt),
+  };
+}
+
+interface RawStudyTopicDoc {
+  _id: unknown;
+  clientId: string;
+  userId: unknown;
+  title: string;
+  description?: string;
+  category?: string;
+  accentColor?: string;
+  tags?: string[];
+  sourceAi?: string;
+  isDeleted?: boolean;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}
+
+interface RawStudySectionDoc {
+  _id: unknown;
+  clientId: string;
+  userId: unknown;
+  topicClientId: string;
+  title: string;
+  tldr?: string;
+  orderIndex?: number;
+  status?: StudySectionStatus;
+  contentJson?: unknown;
+  plainText?: string;
+  keyTakeaways?: string[];
+  quickCheck?: StudyCheckQuestionItem[];
+  notes?: RawNoteDoc[];
+  references?: RawReferenceDoc[];
+  version?: number;
+  isDeleted?: boolean;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}
+
+export function serializeStudyTopic(doc: RawStudyTopicDoc): StudyTopicItem {
+  return {
+    _id: String(doc._id),
+    clientId: doc.clientId,
+    userId: String(doc.userId),
+    title: doc.title,
+    description: doc.description ?? '',
+    category: doc.category ?? 'عام',
+    accentColor: doc.accentColor ?? '#0F766E',
+    tags: Array.isArray(doc.tags) ? doc.tags : [],
+    sourceAi: doc.sourceAi ?? 'Gemini',
+    isDeleted: Boolean(doc.isDeleted),
+    createdAt: toIsoString(doc.createdAt),
+    updatedAt: toIsoString(doc.updatedAt),
+  };
+}
+
+export function serializeStudySection(doc: RawStudySectionDoc): StudySectionItem {
+  return {
+    _id: String(doc._id),
+    clientId: doc.clientId,
+    userId: String(doc.userId),
+    topicClientId: doc.topicClientId,
+    title: doc.title,
+    tldr: doc.tldr ?? '',
+    orderIndex: typeof doc.orderIndex === 'number' ? doc.orderIndex : 0,
+    status: doc.status ?? 'not_started',
+    contentJson: doc.contentJson ?? null,
+    plainText: doc.plainText ?? '',
+    keyTakeaways: Array.isArray(doc.keyTakeaways) ? doc.keyTakeaways : [],
+    quickCheck: Array.isArray(doc.quickCheck)
+      ? doc.quickCheck.map((q) => ({
+          id: q.id,
+          question: q.question,
+          answer: q.answer,
+        }))
+      : [],
+    notes: Array.isArray(doc.notes)
+      ? doc.notes.map((note) => ({
+          id: note.id,
+          quote: note.quote ?? '',
+          noteText: note.noteText,
+          color: note.color ?? '#FEF3C7',
+          createdAt: toIsoString(note.createdAt),
+          updatedAt: toIsoString(note.updatedAt),
+        }))
+      : [],
+    references: Array.isArray(doc.references)
+      ? doc.references.map((ref) => ({
+          id: ref.id,
+          title: ref.title,
+          url: ref.url ?? '',
+          type: ref.type ?? 'article',
+          summary: ref.summary ?? '',
+          createdAt: toIsoString(ref.createdAt),
+        }))
+      : [],
+    version: typeof doc.version === 'number' ? doc.version : 1,
     isDeleted: Boolean(doc.isDeleted),
     createdAt: toIsoString(doc.createdAt),
     updatedAt: toIsoString(doc.updatedAt),
