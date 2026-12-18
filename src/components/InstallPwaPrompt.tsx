@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Download, Share, X } from 'lucide-react';
+import { useAppContext } from '@/components/AppProviders';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -11,6 +12,7 @@ interface BeforeInstallPromptEvent extends Event {
 const DISMISS_KEY = 'research_pwa_install_dismissed_v1';
 
 export function InstallPwaPrompt() {
+  const { focusMode } = useAppContext();
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [iosHint, setIosHint] = useState(false);
@@ -71,7 +73,7 @@ export function InstallPwaPrompt() {
     setDeferredPrompt(null);
   }
 
-  if (dismissed || (!deferredPrompt && !iosHint)) {
+  if (focusMode || dismissed || (!deferredPrompt && !iosHint)) {
     return null;
   }
 

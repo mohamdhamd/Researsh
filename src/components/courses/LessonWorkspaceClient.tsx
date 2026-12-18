@@ -21,6 +21,7 @@ import {
   Link2,
   ListTree,
   Loader2,
+  Maximize2,
   Plus,
   Save,
   Search,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
+import { FocusModeBackButton } from '@/components/FocusModeBackButton';
 import {
   type CourseBlockKind,
   createLessonEditorExtensions,
@@ -114,9 +116,15 @@ export function LessonWorkspaceClient({
   dbError: string | null;
 }) {
   const pathname = usePathname();
-  const { user, isOnline, showToast } = useAppContext();
+  const { user, isOnline, showToast, focusMode, setFocusMode } = useAppContext();
   const audioPlayer = useAudioPlayer();
   const activeUserId = user?.id || userId;
+
+  useEffect(() => {
+    return () => {
+      setFocusMode(false);
+    };
+  }, [setFocusMode]);
 
   // Resolve real IDs dynamically when opened from /courses/offline/lessons/offline App Shell
   const { resolvedCourseId, resolvedLessonId } = useMemo(() => {
@@ -817,7 +825,13 @@ export function LessonWorkspaceClient({
   }
 
   return (
-    <div className="space-y-5 pb-20">
+    <div
+      className={
+        focusMode
+          ? 'mx-auto max-w-3xl pt-12 space-y-5 pb-16'
+          : 'space-y-5 pb-20'
+      }
+    >
       {/* Top Scroll Progress Line */}
       <div className="fixed inset-x-0 top-0 z-40 h-1 bg-transparent">
         <div
@@ -826,7 +840,36 @@ export function LessonWorkspaceClient({
         />
       </div>
 
+      {/* Minimal Floating Back Button in Focus Reading Mode */}
+      {focusMode && (
+        <FocusModeBackButton
+          onExit={() => setFocusMode(false)}
+          label="رجوع من وضع القراءة والتركيز"
+        />
+      )}
+
+      {/* Focused Clean Title Only when in Focus Mode */}
+      {focusMode && (
+        <header className="px-1">
+          <h1
+            dir="auto"
+            className="text-2xl sm:text-3xl font-extrabold leading-snug text-[#111827] dark:text-[#F3F4F6]"
+          >
+            {effectiveLesson.title}
+          </h1>
+          {effectiveLesson.summary && (
+            <p
+              dir="auto"
+              className="mt-2 text-sm leading-relaxed text-[#4B5563] dark:text-[#9CA3AF]"
+            >
+              {effectiveLesson.summary}
+            </p>
+          )}
+        </header>
+      )}
+
       {/* Lesson Header Card */}
+      {!focusMode && (
       <div className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-xs dark:border-[#262B38] dark:bg-[#12151C]">
         <div
           className="h-1.5 w-full"
@@ -959,14 +1002,24 @@ export function LessonWorkspaceClient({
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => setIsEditing(true)}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-sm font-bold text-white shadow-xs hover:bg-[#0D9488] dark:bg-[#14B8A6] dark:text-[#0B0D11]"
-              >
-                <Edit3 className="h-4 w-4" />
-                <span>تعديل الدرس</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setFocusMode(true)}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#0F766E]/40 bg-[#0F766E]/10 px-3.5 text-sm font-bold text-[#0F766E] hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/40 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
+                >
+                  <Maximize2 className="h-4 w-4 shrink-0" />
+                  <span>وضع التركيز</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-sm font-bold text-white shadow-xs hover:bg-[#0D9488] dark:bg-[#14B8A6] dark:text-[#0B0D11]"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>تعديل الدرس</span>
+                </button>
+              </>
             )}
 
             <button
@@ -1028,9 +1081,10 @@ export function LessonWorkspaceClient({
           </div>
         </div>
       </div>
+      )}
 
       {/* Edit Mode Toolbar (with 4 Custom Accounting Blocks) */}
-      {isEditing && (
+      {isEditing && !focusMode && (
         <div className="sticky top-2 z-30">
           <EditorToolbar
             editor={editor}
@@ -1043,7 +1097,9 @@ export function LessonWorkspaceClient({
       <div
         ref={editorContainerRef}
         className={`rounded-2xl border bg-white shadow-xs transition-colors dark:bg-[#12151C] ${
-          isEditing
+          focusMode
+            ? 'border-[#E5E7EB]/80 px-5 py-6 sm:px-10 sm:py-9 dark:border-[#262B38]/80'
+            : isEditing
             ? 'border-[#0F766E]/50 p-4 ring-2 ring-[#0F766E]/10 sm:p-7 dark:border-[#14B8A6]/50 dark:ring-[#14B8A6]/10'
             : 'border-[#E5E7EB] p-4 sm:p-8 dark:border-[#262B38]'
         }`}
@@ -1081,6 +1137,8 @@ export function LessonWorkspaceClient({
       )}
 
       {/* YouTube / Teaching Prep Cues */}
+      {!focusMode && (
+      <>
       <TeachingPrepCard
         prep={effectiveLesson.teachingPrep ?? {}}
         youtubeTarget={effectiveCourse.youtubeTarget}
@@ -1175,6 +1233,8 @@ export function LessonWorkspaceClient({
           </div>
         )}
       </section>
+      </>
+      )}
 
       {/* Sequential Footer: Previous | Course Syllabus | Next */}
       <nav
@@ -1200,14 +1260,16 @@ export function LessonWorkspaceClient({
           <div className="flex-1" />
         )}
 
-        <button
-          type="button"
-          onClick={() => setSyllabusDrawerOpen(true)}
-          className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-[#E5E7EB] px-4 text-xs font-bold text-[#374151] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:text-[#D1D5DB] dark:hover:bg-[#1A1E28]"
-        >
-          <BookOpen className="h-4 w-4" />
-          <span>فهرس الكورس</span>
-        </button>
+        {!focusMode && (
+          <button
+            type="button"
+            onClick={() => setSyllabusDrawerOpen(true)}
+            className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-[#E5E7EB] px-4 text-xs font-bold text-[#374151] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:text-[#D1D5DB] dark:hover:bg-[#1A1E28]"
+          >
+            <BookOpen className="h-4 w-4" />
+            <span>فهرس الكورس</span>
+          </button>
+        )}
 
         {orderedSyllabus.nextLesson ? (
           <Link

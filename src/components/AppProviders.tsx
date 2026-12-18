@@ -70,6 +70,9 @@ interface AppContextValue {
   setSidebarFolders: (folders: FolderItem[]) => void;
   openQuickCapture: () => void;
   openInboxCount: number;
+  focusMode: boolean;
+  setFocusMode: (next: boolean) => void;
+  toggleFocusMode: () => void;
 }
 
 const CACHED_USER_KEY = 'research_cached_user_v1';
@@ -103,6 +106,23 @@ export function AppProviders({
   const [logoutWarningCount, setLogoutWarningCount] = useState<number | null>(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+
+  const toggleFocusMode = useCallback(() => {
+    setFocusMode((prev) => !prev);
+  }, []);
+
+  useEffect(() => {
+    if (!focusMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+      setFocusMode(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [focusMode]);
 
   const pendingCount = usePendingSyncCount(user?.id);
   const openInboxCount = useOpenInboxCount(user?.id);
@@ -481,6 +501,9 @@ export function AppProviders({
       setSidebarFolders: setFallbackSidebarFolders,
       openQuickCapture,
       openInboxCount,
+      focusMode,
+      setFocusMode,
+      toggleFocusMode,
     }),
     [
       user,
@@ -499,6 +522,8 @@ export function AppProviders({
       liveFolders,
       openQuickCapture,
       openInboxCount,
+      focusMode,
+      toggleFocusMode,
     ]
   );
 

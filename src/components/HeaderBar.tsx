@@ -34,7 +34,12 @@ export function HeaderBar() {
     lastSyncedAt,
     syncNow,
     openQuickCapture,
+    focusMode,
   } = useAppContext();
+
+  if (focusMode) {
+    return null;
+  }
 
   const lastTimeLabel = formatSyncTime(lastSyncedAt);
 

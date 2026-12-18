@@ -13,7 +13,11 @@ import { useAppContext } from '@/components/AppProviders';
 
 export function MobileBottomNav() {
   const pathname = usePathname();
-  const { user, openInboxCount } = useAppContext();
+  const { user, openInboxCount, focusMode } = useAppContext();
+
+  if (focusMode) {
+    return null;
+  }
 
   const items = [
     {

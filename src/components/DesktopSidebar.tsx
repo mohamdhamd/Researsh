@@ -28,10 +28,10 @@ const STATUS_ITEMS = [
 export function DesktopSidebar() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { user, logout, sidebarFolders, openQuickCapture, openInboxCount } =
+  const { user, logout, sidebarFolders, openQuickCapture, openInboxCount, focusMode } =
     useAppContext();
 
-  if (!user) {
+  if (!user || focusMode) {
     return null;
   }
 

@@ -24,6 +24,7 @@ import {
   Lightbulb,
   ListTree,
   Loader2,
+  Maximize2,
   Plus,
   Save,
   Sparkles,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
+import { FocusModeBackButton } from '@/components/FocusModeBackButton';
 import { createLessonEditorExtensions } from '@/components/courses/blocks/course-extensions';
 import { EditorToolbar } from '@/components/editor/EditorToolbar';
 import {
@@ -89,9 +91,15 @@ export function TopicWorkspaceClient({
   dbError: string | null;
 }) {
   const pathname = usePathname();
-  const { user, isOnline, showToast } = useAppContext();
+  const { user, isOnline, showToast, focusMode, setFocusMode } = useAppContext();
   const audioPlayer = useAudioPlayer();
   const activeUserId = user?.id || userId;
+
+  useEffect(() => {
+    return () => {
+      setFocusMode(false);
+    };
+  }, [setFocusMode]);
 
   const resolvedTopicId = useMemo(() => {
     if (topicId !== 'offline') return topicId;
@@ -732,8 +740,22 @@ export function TopicWorkspaceClient({
   );
 
   return (
-    <div className="space-y-5 pb-20">
+    <div
+      className={
+        focusMode
+          ? 'mx-auto max-w-3xl pt-12 space-y-5 pb-16'
+          : 'space-y-5 pb-20'
+      }
+    >
+      {focusMode && (
+        <FocusModeBackButton
+          onExit={() => setFocusMode(false)}
+          label="رجوع من وضع القراءة والتركيز"
+        />
+      )}
+
       {/* Top Topic Header */}
+      {!focusMode && (
       <div className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-xs dark:border-[#262B38] dark:bg-[#12151C]">
         <div
           className="h-1.5 w-full"
@@ -837,6 +859,7 @@ export function TopicWorkspaceClient({
           </div>
         </div>
       </div>
+      )}
 
       {/* Empty Topic (No Sub-Topics yet) */}
       {sections.length === 0 ? (
@@ -870,8 +893,15 @@ export function TopicWorkspaceClient({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[290px_minmax(0,1fr)]">
+        <div
+          className={
+            focusMode
+              ? 'space-y-4'
+              : 'grid grid-cols-1 gap-5 lg:grid-cols-[290px_minmax(0,1fr)]'
+          }
+        >
           {/* Desktop Sub-Topics Sidebar */}
+          {!focusMode && (
           <aside className="hidden lg:block lg:sticky lg:top-20 lg:self-start">
             <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-xs dark:border-[#262B38] dark:bg-[#12151C]">
               <div className="mb-3 flex items-center justify-between px-1">
@@ -885,11 +915,13 @@ export function TopicWorkspaceClient({
               </div>
             </div>
           </aside>
+          )}
 
           {/* Main Focused Sub-Topic Study Column */}
           {activeSection && (
             <div className="min-w-0 space-y-4">
               {/* Mobile Quick Sub-Topic Switcher Strip */}
+              {!focusMode && (
               <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 lg:hidden dark:border-[#262B38] dark:bg-[#12151C]">
                 <span className="text-xs font-bold text-[#0F766E] tabular-nums dark:text-[#14B8A6]">
                   الجزء {activeIndex + 1} من {sections.length}
@@ -903,8 +935,30 @@ export function TopicWorkspaceClient({
                   <span>قائمة الأجزاء</span>
                 </button>
               </div>
+              )}
+
+              {/* Focused Clean Title Only when in Focus Mode */}
+              {focusMode && (
+                <header className="space-y-3 px-1">
+                  <h1
+                    dir="auto"
+                    className="text-2xl sm:text-3xl font-extrabold leading-snug text-[#111827] dark:text-[#F3F4F6]"
+                  >
+                    {activeSection.title}
+                  </h1>
+                  {activeSection.tldr && (
+                    <p
+                      dir="auto"
+                      className="rounded-xl border border-[#0F766E]/20 bg-[#0F766E]/5 px-4 py-3 text-sm leading-relaxed text-[#0F766E] dark:border-[#14B8A6]/25 dark:bg-[#14B8A6]/10 dark:text-[#14B8A6]"
+                    >
+                      {activeSection.tldr}
+                    </p>
+                  )}
+                </header>
+              )}
 
               {/* Active Sub-Topic Header & Controls */}
+              {!focusMode && (
               <div className="space-y-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xs sm:p-5 dark:border-[#262B38] dark:bg-[#12151C]">
                 {isEditing ? (
                   <div className="space-y-2.5">
@@ -998,14 +1052,24 @@ export function TopicWorkspaceClient({
                       </button>
                     </>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => setIsEditing(true)}
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 text-xs font-bold dark:border-[#262B38] dark:bg-[#1A1E28]"
-                    >
-                      <Edit3 className="h-4 w-4" />
-                      <span>تعديل</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setFocusMode(true)}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#0F766E]/40 bg-[#0F766E]/10 px-3.5 text-xs font-bold text-[#0F766E] hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/40 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
+                      >
+                        <Maximize2 className="h-4 w-4 shrink-0" />
+                        <span>وضع التركيز</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditing(true)}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 text-xs font-bold dark:border-[#262B38] dark:bg-[#1A1E28]"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                        <span>تعديل</span>
+                      </button>
+                    </>
                   )}
 
                   <button
@@ -1054,8 +1118,9 @@ export function TopicWorkspaceClient({
                   </button>
                 </div>
               </div>
+              )}
 
-              {isEditing && (
+              {isEditing && !focusMode && (
                 <div className="sticky top-2 z-30">
                   <EditorToolbar editor={editor} />
                 </div>
@@ -1065,7 +1130,9 @@ export function TopicWorkspaceClient({
               <div
                 ref={editorContainerRef}
                 className={`rounded-2xl border bg-white shadow-xs dark:bg-[#12151C] ${
-                  isEditing
+                  focusMode
+                    ? 'border-[#E5E7EB]/80 px-5 py-6 sm:px-10 sm:py-9 dark:border-[#262B38]/80'
+                    : isEditing
                     ? 'border-[#0F766E]/50 p-4 ring-2 ring-[#0F766E]/10 sm:p-6 dark:border-[#14B8A6]/50'
                     : 'border-[#E5E7EB] p-4 sm:p-7 dark:border-[#262B38]'
                 }`}
@@ -1078,7 +1145,7 @@ export function TopicWorkspaceClient({
               </div>
 
               {/* Key Takeaways Card */}
-              {(activeSection.keyTakeaways?.length ?? 0) > 0 && (
+              {!focusMode && (activeSection.keyTakeaways?.length ?? 0) > 0 && (
                 <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5 dark:border-amber-900/50 dark:bg-amber-950/20">
                   <h3 className="mb-2.5 flex items-center gap-2 text-sm font-extrabold text-amber-900 dark:text-amber-200">
                     <Lightbulb className="h-4 w-4" />
@@ -1095,7 +1162,7 @@ export function TopicWorkspaceClient({
               )}
 
               {/* Quick Check Flip Q&A */}
-              {(activeSection.quickCheck?.length ?? 0) > 0 && (
+              {!focusMode && (activeSection.quickCheck?.length ?? 0) > 0 && (
                 <section className="rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xs sm:p-5 dark:border-[#262B38] dark:bg-[#12151C]">
                   <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-[#111827] dark:text-[#F3F4F6]">
                     <HelpCircle className="h-4 w-4 text-[#0F766E] dark:text-[#14B8A6]" />

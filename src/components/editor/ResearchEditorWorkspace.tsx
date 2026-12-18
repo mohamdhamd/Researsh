@@ -17,6 +17,7 @@ import {
   Highlighter,
   ListTree,
   Loader2,
+  Maximize2,
   Paperclip,
   Pause,
   Play,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
+import { FocusModeBackButton } from '@/components/FocusModeBackButton';
 import { AiReportStudioModal } from '@/components/ai/AiReportStudioModal';
 import { AiSummaryModal } from '@/components/ai/AiSummaryModal';
 import { AddAttachmentSheet } from '@/components/attachments/AddAttachmentSheet';
@@ -118,8 +120,15 @@ export function ResearchEditorWorkspace({
   folders,
 }: ResearchEditorWorkspaceProps) {
   const router = useRouter();
-  const { user, setSidebarFolders, showToast } = useAppContext();
+  const { user, setSidebarFolders, showToast, focusMode, setFocusMode } =
+    useAppContext();
   const audioPlayer = useAudioPlayer();
+
+  useEffect(() => {
+    return () => {
+      setFocusMode(false);
+    };
+  }, [setFocusMode]);
   const lastProgrammaticScrollAtRef = useRef(0);
   const [savedResumeIdx, setSavedResumeIdx] = useState<number | null>(null);
 
@@ -1115,11 +1124,19 @@ export function ResearchEditorWorkspace({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div
+      className={
+        focusMode
+          ? 'mx-auto max-w-3xl pt-12 space-y-5'
+          : 'mx-auto max-w-6xl space-y-5'
+      }
+    >
       {/* Reading Progress Hairline Bar */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed top-16 inset-x-0 z-20 h-0.5 bg-transparent"
+        className={`pointer-events-none fixed inset-x-0 z-20 h-0.5 bg-transparent ${
+          focusMode ? 'top-0' : 'top-16'
+        }`}
       >
         <div
           className="h-full bg-[#0F766E] transition-[width] duration-150 dark:bg-[#14B8A6]"
@@ -1127,7 +1144,16 @@ export function ResearchEditorWorkspace({
         />
       </div>
 
+      {/* Minimal Floating Back Button in Focus Reading Mode */}
+      {focusMode && (
+        <FocusModeBackButton
+          onExit={() => setFocusMode(false)}
+          label="رجوع من وضع القراءة والتركيز"
+        />
+      )}
+
       {/* Top Breadcrumb + Mode Toggle Bar */}
+      {!focusMode && (
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <Link
           href="/"
@@ -1204,14 +1230,24 @@ export function ResearchEditorWorkspace({
           </button>
 
           {!isEditing ? (
-            <button
-              type="button"
-              onClick={() => setIsEditing(true)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white shadow-xs hover:bg-[#0D9488] dark:bg-[#14B8A6] dark:text-[#0B0D11]"
-            >
-              <Edit3 className="h-4 w-4" />
-              <span>وضع التعديل</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setFocusMode(true)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#0F766E]/35 bg-[#0F766E]/10 px-3.5 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#0F766E]/15 dark:border-[#14B8A6]/40 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]"
+              >
+                <Maximize2 className="h-4 w-4 shrink-0" />
+                <span>وضع التركيز</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsEditing(true)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white shadow-xs hover:bg-[#0D9488] dark:bg-[#14B8A6] dark:text-[#0B0D11]"
+              >
+                <Edit3 className="h-4 w-4" />
+                <span>وضع التعديل</span>
+              </button>
+            </>
           ) : (
             <div className="flex items-center gap-2">
               {hasUnsavedChanges && (
@@ -1243,8 +1279,22 @@ export function ResearchEditorWorkspace({
           )}
         </div>
       </div>
+      )}
+
+      {/* Focused Clean Title Only when in Focus Mode */}
+      {focusMode && (
+        <header className="px-1">
+          <h1
+            dir="auto"
+            className="text-2xl sm:text-3xl font-extrabold leading-snug text-[#111827] dark:text-[#F3F4F6]"
+          >
+            {title}
+          </h1>
+        </header>
+      )}
 
       {/* Report Header Card */}
+      {!focusMode && (
       <section className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-6 dark:border-[#262B38] dark:bg-[#12151C] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -1552,8 +1602,10 @@ export function ResearchEditorWorkspace({
             )}
         </div>
       </section>
+      )}
 
       {/* Collapsible Structured AI/Manual Summary Card */}
+      {!focusMode && (
       <ReportSummaryCard
         report={exportReportSnapshot}
         onOpenAiSummary={() => setAiSummaryOpen(true)}
@@ -1571,11 +1623,12 @@ export function ResearchEditorWorkspace({
           void audioPlayer.playSelection(speakText, `ملخص: ${title}`);
         }}
       />
+      )}
 
       {/* Main Content + Desktop Auto-TOC */}
       <div className="flex items-start gap-6 min-w-0">
         <div className="flex-1 min-w-0 space-y-3">
-          {isEditing && (
+          {isEditing && !focusMode && (
             <EditorToolbar
               editor={editor}
               onInsertImage={() => {
@@ -1589,12 +1642,14 @@ export function ResearchEditorWorkspace({
             ref={editorContainerRef}
             onClick={handleProseClick}
             className={`relative rounded-2xl border bg-white transition-colors dark:bg-[#12151C] ${
-              isEditing
+              focusMode
+                ? 'px-5 py-6 sm:px-10 sm:py-9 border-[#E5E7EB]/80 shadow-xs dark:border-[#262B38]/80'
+                : isEditing
                 ? 'p-5 sm:p-8 border-[#0F766E]/50 ring-2 ring-[#0F766E]/10 dark:border-[#14B8A6]/50 dark:ring-[#14B8A6]/10'
                 : 'ps-12 pe-4 py-5 sm:ps-14 sm:pe-8 sm:py-8 border-[#E5E7EB] dark:border-[#262B38]'
             }`}
           >
-            {editor && (
+            {editor && !focusMode && (
               <ParagraphAudioRail
                 editorContainerRef={editorContainerRef}
                 report={exportReportSnapshot}
@@ -1631,6 +1686,8 @@ export function ResearchEditorWorkspace({
           )}
 
           {/* Personal Practical Decision / Conclusion Box (Editable Even in Read Mode) */}
+          {!focusMode && (
+          <>
           <PersonalDecisionCard
             value={report.personalDecision ?? ''}
             onSave={async (nextValue) => {
@@ -1683,9 +1740,12 @@ export function ResearchEditorWorkspace({
               showToast('تم فك الارتباط بين التقريرين.', 'info');
             }}
           />
+          </>
+          )}
         </div>
 
         {/* Desktop Sticky Auto-TOC Side Panel */}
+        {!focusMode && (
         <aside
           aria-label="فهرس المحتويات"
           className="hidden xl:flex xl:w-72 shrink-0 flex-col gap-4 sticky top-20 rounded-2xl border border-[#E5E7EB] bg-white p-4 dark:border-[#262B38] dark:bg-[#12151C]"
@@ -1708,6 +1768,7 @@ export function ResearchEditorWorkspace({
             />
           </div>
         </aside>
+        )}
       </div>
 
       {/* Anti-Collision Bottom Selection Dock */}

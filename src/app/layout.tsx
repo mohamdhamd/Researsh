@@ -9,6 +9,7 @@ import { AppProviders } from '@/components/AppProviders';
 import { DesktopSidebar } from '@/components/DesktopSidebar';
 import { HeaderBar } from '@/components/HeaderBar';
 import { InstallPwaPrompt } from '@/components/InstallPwaPrompt';
+import { MainContentFrame } from '@/components/MainContentFrame';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { getSessionUser } from '@/lib/auth';
 import './globals.css';
@@ -67,10 +68,10 @@ export default async function RootLayout({
                 <DesktopSidebar />
               </Suspense>
 
-              <main className="flex-1 min-w-0 px-4 py-5 sm:px-6 lg:px-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10">
+              <MainContentFrame>
                 <InstallPwaPrompt />
                 {children}
-              </main>
+              </MainContentFrame>
             </div>
 
             <MobileBottomNav />
