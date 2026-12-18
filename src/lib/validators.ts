@@ -196,6 +196,7 @@ export const CreateReportSchema = z.object({
   lastReviewedAt: z.string().nullable().optional().default(null),
   personalDecision: z.string().trim().max(5000).optional().default(''),
   relatedReportIds: z.array(z.string().trim().min(1).max(120)).max(50).optional().default([]),
+  isArchived: z.boolean().optional(),
 });
 
 export const UpdateReportSchema = z.object({
@@ -214,6 +215,7 @@ export const UpdateReportSchema = z.object({
   lastReviewedAt: z.string().nullable().optional(),
   personalDecision: z.string().trim().max(5000).optional(),
   relatedReportIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  isArchived: z.boolean().optional(),
   isDeleted: z.boolean().optional(),
 });
 
@@ -330,6 +332,7 @@ export const CreateCourseSchema = z.object({
     .default('#0F766E'),
   tags: z.array(z.string().trim().min(1).max(40)).max(25).optional().default([]),
   youtubeTarget: z.boolean().optional().default(true),
+  isArchived: z.boolean().optional(),
 });
 
 export const UpdateCourseSchema = z.object({
@@ -344,6 +347,7 @@ export const UpdateCourseSchema = z.object({
     .optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
   youtubeTarget: z.boolean().optional(),
+  isArchived: z.boolean().optional(),
   isDeleted: z.boolean().optional(),
 });
 
@@ -428,6 +432,7 @@ export const CreateStudyTopicSchema = z.object({
     .default('#0F766E'),
   tags: z.array(z.string().trim().min(1).max(40)).max(25).optional().default([]),
   sourceAi: z.string().trim().max(60).optional().default('Gemini'),
+  isArchived: z.boolean().optional(),
 });
 
 export const UpdateStudyTopicSchema = z.object({
@@ -441,6 +446,7 @@ export const UpdateStudyTopicSchema = z.object({
     .optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
   sourceAi: z.string().trim().max(60).optional(),
+  isArchived: z.boolean().optional(),
   isDeleted: z.boolean().optional(),
 });
 

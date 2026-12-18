@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  Archive,
+  ArchiveRestore,
   BookOpen,
   Edit3,
   Film,
@@ -17,6 +19,7 @@ import {
 import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
 import { AiCourseStudioModal } from '@/components/courses/AiCourseStudioModal';
+import { isCourseArchived, MASTERED_LESSON_STATUSES } from '@/lib/archive';
 import {
   COURSE_ACCENT_COLORS,
   COURSE_CATEGORIES,
@@ -44,7 +47,7 @@ export interface CoursesIndexClientProps {
   dbError: string | null;
 }
 
-const MASTERED_STATUSES = new Set(['mastered', 'ready_to_film', 'filmed']);
+const MASTERED_STATUSES = MASTERED_LESSON_STATUSES;
 
 export function CoursesIndexClient({
   userId,
@@ -79,6 +82,7 @@ export function CoursesIndexClient({
     initialLessons
   );
 
+  const [archiveView, setArchiveView] = useState<'active' | 'archive'>('active');
   const [selectedCategory, setSelectedCategory] = useState<string>('الكل');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -156,9 +160,25 @@ export function CoursesIndexClient({
     return map;
   }, [courses, units, lessons]);
 
+  const archiveCounts = useMemo(() => {
+    let activeCount = 0;
+    let archivedCount = 0;
+    for (const c of courses) {
+      if (isCourseArchived(c, statsByCourse.get(c.clientId))) {
+        archivedCount += 1;
+      } else {
+        activeCount += 1;
+      }
+    }
+    return { activeCount, archivedCount };
+  }, [courses, statsByCourse]);
+
   const filteredCourses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return courses.filter((c) => {
+      const archived = isCourseArchived(c, statsByCourse.get(c.clientId));
+      if (archiveView === 'active' && archived) return false;
+      if (archiveView === 'archive' && !archived) return false;
       if (selectedCategory !== 'الكل' && c.category !== selectedCategory) {
         return false;
       }
@@ -170,7 +190,29 @@ export function CoursesIndexClient({
         c.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [courses, selectedCategory, searchQuery]);
+  }, [courses, statsByCourse, archiveView, selectedCategory, searchQuery]);
+
+  async function handleToggleArchiveCourse(course: CourseItem) {
+    if (!activeUserId) return;
+    const currentlyArchived = isCourseArchived(
+      course,
+      statsByCourse.get(course.clientId)
+    );
+    const nextArchived = !currentlyArchived;
+    const updated = await patchCourseLocalFirst({
+      userId: activeUserId,
+      clientId: course.clientId,
+      patch: { isArchived: nextArchived },
+    });
+    if (updated) {
+      showToast(
+        nextArchived
+          ? 'تم نقل الكورس إلى الأرشيف ✓'
+          : 'تم إرجاع الكورس لقائمة المذاكرة النشطة ✓',
+        'success'
+      );
+    }
+  }
 
   function openCreateModal() {
     setEditingCourse(null);
@@ -312,6 +354,48 @@ export function CoursesIndexClient({
         </div>
       )}
 
+      {/* Active vs Archive Segmented Tabs */}
+      <div
+        role="tablist"
+        aria-label="الكورسات النشطة والأرشيف"
+        className="inline-flex w-full sm:w-auto rounded-2xl border border-[#E5E7EB] bg-[#F3F4F6] p-1 dark:border-[#262B38] dark:bg-[#1A1E28]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={archiveView === 'active'}
+          onClick={() => setArchiveView('active')}
+          className={`flex min-h-11 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${
+            archiveView === 'active'
+              ? 'bg-white text-[#0F766E] shadow-xs dark:bg-[#12151C] dark:text-[#14B8A6]'
+              : 'text-[#4B5563] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]'
+          }`}
+        >
+          <GraduationCap className="h-4 w-4 shrink-0" />
+          <span>كورسات نشطة</span>
+          <span className="rounded-full bg-[#0F766E]/10 px-2 py-0.5 text-xs tabular-nums dark:bg-[#14B8A6]/15">
+            {archiveCounts.activeCount}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={archiveView === 'archive'}
+          onClick={() => setArchiveView('archive')}
+          className={`flex min-h-11 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${
+            archiveView === 'archive'
+              ? 'bg-white text-[#0F766E] shadow-xs dark:bg-[#12151C] dark:text-[#14B8A6]'
+              : 'text-[#4B5563] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]'
+          }`}
+        >
+          <Archive className="h-4 w-4 shrink-0" />
+          <span>الأرشيف (المكتملة)</span>
+          <span className="rounded-full bg-[#E5E7EB] px-2 py-0.5 text-xs tabular-nums text-[#374151] dark:bg-[#262B38] dark:text-[#D1D5DB]">
+            {archiveCounts.archivedCount}
+          </span>
+        </button>
+      </div>
+
       {/* Search + Category Filters */}
       <div className="space-y-3">
         <div className="relative">
@@ -353,13 +437,37 @@ export function CoursesIndexClient({
           <h2 className="text-base font-bold text-[#111827] dark:text-[#F3F4F6]">
             {courses.length === 0
               ? 'لا توجد كورسات بعد'
-              : 'لا توجد نتائج مطابقة للبحث'}
+              : searchQuery.trim() || selectedCategory !== 'الكل'
+              ? 'لا توجد نتائج مطابقة للبحث'
+              : archiveView === 'archive'
+              ? 'أرشيف الكورسات فارغ حاليًا'
+              : 'ممتاز! خلّصت كل كورساتك النشطة'}
           </h2>
           <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[#6B7280] sm:text-sm dark:text-[#9CA3AF]">
             {courses.length === 0
               ? 'ابدأ بإنشاء أول كورس لإضافة الوحدات والدروس التفاعلية بالمعادلات المحاسبية وقيود اليومية والأمثلة المحلولة.'
-              : 'جرّب تغيير التصنيف أو مسح كلمات البحث.'}
+              : searchQuery.trim() || selectedCategory !== 'الكل'
+              ? 'جرّب تغيير التصنيف أو مسح كلمات البحث.'
+              : archiveView === 'archive'
+              ? 'أي كورس تخلص كل دروسه أو تضغط على زر الأرشفة سينتقل هنا تلقائيًا للرجوع له في أي وقت.'
+              : 'كل كورساتك المكتملة محفوظة بأمان في الأرشيف، وتقدر تبدأ كورس جديد أو تسترجع كورس للمراجعة.'}
           </p>
+          {courses.length > 0 &&
+            !searchQuery.trim() &&
+            selectedCategory === 'الكل' &&
+            archiveView === 'active' &&
+            archiveCounts.archivedCount > 0 && (
+              <div className="mt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setArchiveView('archive')}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-4 text-sm font-semibold text-[#111827] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6]"
+                >
+                  <Archive className="h-4 w-4" />
+                  <span>فتح الأرشيف ({archiveCounts.archivedCount})</span>
+                </button>
+              </div>
+            )}
           {courses.length === 0 && (
             <button
               type="button"
@@ -477,6 +585,28 @@ export function CoursesIndexClient({
                       <BookOpen className="h-4 w-4 shrink-0" />
                       <span>متابعة الدراسة</span>
                     </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleArchiveCourse(course)}
+                      aria-label={
+                        archiveView === 'archive'
+                          ? `إرجاع كورس ${course.title} للمذاكرة`
+                          : `أرشفة كورس ${course.title}`
+                      }
+                      title={
+                        archiveView === 'archive'
+                          ? 'إرجاع لقائمة المذاكرة'
+                          : 'نقل للأرشيف'
+                      }
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#0F766E] dark:border-[#262B38] dark:text-[#9CA3AF] dark:hover:bg-[#1A1E28] dark:hover:text-[#14B8A6]"
+                    >
+                      {archiveView === 'archive' ? (
+                        <ArchiveRestore className="h-4 w-4" />
+                      ) : (
+                        <Archive className="h-4 w-4" />
+                      )}
+                    </button>
 
                     <button
                       type="button"

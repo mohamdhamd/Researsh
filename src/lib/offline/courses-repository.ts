@@ -251,7 +251,12 @@ export function useLiveLastStudiedLesson(userId: string | undefined): {
     const course = await db.courses
       .where('userId')
       .equals(userId)
-      .filter((c) => !c.isDeleted && c.clientId === latest.courseClientId)
+      .filter(
+        (c) =>
+          !c.isDeleted &&
+          c.isArchived !== true &&
+          c.clientId === latest.courseClientId
+      )
       .first();
 
     if (!course) return null;
@@ -293,6 +298,7 @@ export async function createCourseLocalFirst(params: {
     accentColor: params.accentColor ?? '#0F766E',
     tags: uniqueTags,
     youtubeTarget: params.youtubeTarget ?? true,
+    isArchived: false,
     isDeleted: false,
     createdAt: now,
     updatedAt: now,
@@ -314,6 +320,7 @@ export async function createCourseLocalFirst(params: {
       accentColor: record.accentColor,
       tags: record.tags,
       youtubeTarget: record.youtubeTarget,
+      isArchived: false,
       isDeleted: false,
     },
   });
@@ -333,6 +340,7 @@ export async function patchCourseLocalFirst(params: {
     accentColor: string;
     tags: string[];
     youtubeTarget: boolean;
+    isArchived: boolean;
   }>;
 }): Promise<LocalCourseRecord | null> {
   const db = getOfflineDb();
@@ -367,6 +375,9 @@ export async function patchCourseLocalFirst(params: {
     ...(params.patch.youtubeTarget !== undefined
       ? { youtubeTarget: params.patch.youtubeTarget }
       : {}),
+    ...(params.patch.isArchived !== undefined
+      ? { isArchived: params.patch.isArchived }
+      : {}),
     updatedAt: now,
     syncStatus: 'pending',
   };
@@ -385,6 +396,9 @@ export async function patchCourseLocalFirst(params: {
       accentColor: updated.accentColor,
       tags: updated.tags,
       youtubeTarget: updated.youtubeTarget,
+      ...(typeof updated.isArchived === 'boolean'
+        ? { isArchived: updated.isArchived }
+        : {}),
       isDeleted: false,
     },
   });

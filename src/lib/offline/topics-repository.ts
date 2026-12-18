@@ -198,6 +198,7 @@ export async function createStudyTopicLocalFirst(params: {
     accentColor: params.accentColor ?? '#0F766E',
     tags: uniqueTags,
     sourceAi: (params.sourceAi ?? 'Gemini').trim(),
+    isArchived: false,
     isDeleted: false,
     createdAt: now,
     updatedAt: now,
@@ -218,6 +219,7 @@ export async function createStudyTopicLocalFirst(params: {
       accentColor: record.accentColor,
       tags: record.tags,
       sourceAi: record.sourceAi,
+      isArchived: false,
       isDeleted: false,
     },
   });
@@ -235,6 +237,7 @@ export async function patchStudyTopicLocalFirst(params: {
     accentColor: string;
     tags: string[];
     sourceAi: string;
+    isArchived: boolean;
   }>;
 }): Promise<LocalStudyTopicRecord | null> {
   const db = getOfflineDb();
@@ -268,6 +271,9 @@ export async function patchStudyTopicLocalFirst(params: {
     ...(params.patch.sourceAi !== undefined
       ? { sourceAi: params.patch.sourceAi.trim() }
       : {}),
+    ...(params.patch.isArchived !== undefined
+      ? { isArchived: params.patch.isArchived }
+      : {}),
     updatedAt: now,
     syncStatus: 'pending',
   };
@@ -285,6 +291,9 @@ export async function patchStudyTopicLocalFirst(params: {
       accentColor: updated.accentColor,
       tags: updated.tags,
       sourceAi: updated.sourceAi,
+      ...(typeof updated.isArchived === 'boolean'
+        ? { isArchived: updated.isArchived }
+        : {}),
       isDeleted: false,
     },
   });

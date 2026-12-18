@@ -85,6 +85,9 @@ export async function PATCH(
     if (parsed.data.sourceAi !== undefined) {
       setFields.sourceAi = parsed.data.sourceAi;
     }
+    if (parsed.data.isArchived !== undefined) {
+      setFields.isArchived = parsed.data.isArchived;
+    }
     if (parsed.data.isDeleted !== undefined) {
       setFields.isDeleted = parsed.data.isDeleted;
     }

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
+  Archive,
   BookMarked,
   FileText,
   FolderOpen,
@@ -18,10 +19,10 @@ import {
 import { useAppContext } from '@/components/AppProviders';
 
 const STATUS_ITEMS = [
-  { key: 'all', label: 'كل التقارير' },
+  { key: 'all', label: 'النشطة الآن' },
   { key: 'new', label: 'جديد' },
   { key: 'studying', label: 'قيد الدراسة' },
-  { key: 'completed', label: 'مكتمل' },
+  { key: 'archive', label: 'الأرشيف (المكتملة)' },
 ];
 
 export function DesktopSidebar() {
@@ -36,6 +37,7 @@ export function DesktopSidebar() {
 
   const activeFolder = searchParams.get('folderId') ?? 'all';
   const activeStatus = searchParams.get('status') ?? 'all';
+  const activeView = searchParams.get('view') ?? 'active';
 
   return (
     <aside
@@ -153,8 +155,18 @@ export function DesktopSidebar() {
         </p>
         {STATUS_ITEMS.map((item) => {
           const href =
-            item.key === 'all' ? '/' : `/?status=${encodeURIComponent(item.key)}`;
-          const active = pathname === '/' && activeStatus === item.key && activeFolder === 'all';
+            item.key === 'all'
+              ? '/'
+              : item.key === 'archive'
+              ? '/?view=archive'
+              : `/?status=${encodeURIComponent(item.key)}`;
+          const active =
+            item.key === 'archive'
+              ? pathname === '/' && activeView === 'archive' && activeFolder === 'all'
+              : pathname === '/' &&
+                activeView !== 'archive' &&
+                activeStatus === item.key &&
+                activeFolder === 'all';
           return (
             <Link
               key={item.key}
@@ -165,7 +177,10 @@ export function DesktopSidebar() {
                   : 'text-[#4B5563] hover:bg-[#F3F4F6] dark:text-[#9CA3AF] dark:hover:bg-[#1A1E28]'
               }`}
             >
-              <span>{item.label}</span>
+              <span className="flex items-center gap-2">
+                {item.key === 'archive' && <Archive className="h-3.5 w-3.5 shrink-0 opacity-75" />}
+                <span>{item.label}</span>
+              </span>
             </Link>
           );
         })}

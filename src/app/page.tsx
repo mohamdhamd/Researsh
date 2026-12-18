@@ -8,7 +8,12 @@ export const dynamic = 'force-dynamic';
 export default async function HomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ folderId?: string; status?: string; search?: string }>;
+  searchParams: Promise<{
+    folderId?: string;
+    status?: string;
+    search?: string;
+    view?: string;
+  }>;
 }) {
   const user = await getSessionUser();
   const params = await searchParams;
@@ -22,6 +27,11 @@ export default async function HomePage({
         dbError: null,
       };
 
+  const initialView =
+    params.view === 'archive' || params.status === 'completed'
+      ? 'archive'
+      : 'active';
+
   return (
     <OfflineAuthGate>
       <DashboardClient
@@ -32,6 +42,7 @@ export default async function HomePage({
         initialFolderId={params.folderId ?? 'all'}
         initialStatus={params.status ?? 'all'}
         initialSearch={params.search ?? ''}
+        initialView={initialView}
       />
     </OfflineAuthGate>
   );

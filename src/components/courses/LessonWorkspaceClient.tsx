@@ -56,6 +56,7 @@ import {
   TocListContent,
 } from '@/components/editor/StudyDrawers';
 import { useAudioPlayer } from '@/context/AudioPlayerContext';
+import { isCourseArchived, MASTERED_LESSON_STATUSES } from '@/lib/archive';
 import {
   LESSON_STATUS_META,
   LESSON_STATUS_ORDER,
@@ -66,6 +67,7 @@ import {
 } from '@/lib/courses/extract-formulas';
 import {
   hydrateCoursesWorkspaceIntoDexie,
+  patchCourseLocalFirst,
   patchLessonLocalFirst,
   useLiveSingleCourseBundle,
 } from '@/lib/offline/courses-repository';
@@ -496,11 +498,57 @@ export function LessonWorkspaceClient({
   }
 
   async function handleQuickStatusChange(nextStatus: LessonStudyStatus) {
+    if (!effectiveLesson) return;
     const label = LESSON_STATUS_META[nextStatus]?.label ?? nextStatus;
-    await persistLessonPatch(
-      { studyStatus: nextStatus },
-      `تم تحديث حالة الدرس إلى: ${label}`
-    );
+    const ok = await persistLessonPatch({ studyStatus: nextStatus });
+    if (!ok) return;
+
+    if (activeUserId && effectiveCourse && lessons.length > 0) {
+      const prevMastered = lessons.filter((l) =>
+        MASTERED_LESSON_STATUSES.has(l.studyStatus)
+      ).length;
+      const wasArchived = isCourseArchived(effectiveCourse, {
+        lessonCount: lessons.length,
+        masteredCount: prevMastered,
+      });
+      const allMasteredNow = lessons.every((l) => {
+        const status =
+          l.clientId === effectiveLesson.clientId ? nextStatus : l.studyStatus;
+        return MASTERED_LESSON_STATUSES.has(status);
+      });
+
+      if (allMasteredNow && !wasArchived) {
+        await patchCourseLocalFirst({
+          userId: activeUserId,
+          clientId: effectiveCourse.clientId,
+          patch: { isArchived: true },
+        });
+        showToast(
+          '🎉 خلّصت كل دروس الكورس! تم نقل الكورس إلى الأرشيف ✓',
+          'success'
+        );
+        return;
+      }
+
+      if (
+        !allMasteredNow &&
+        !MASTERED_LESSON_STATUSES.has(nextStatus) &&
+        wasArchived
+      ) {
+        await patchCourseLocalFirst({
+          userId: activeUserId,
+          clientId: effectiveCourse.clientId,
+          patch: { isArchived: false },
+        });
+        showToast(
+          `تم تحديث الدرس إلى "${label}" وإرجاع الكورس لقائمة المذاكرة ✓`,
+          'success'
+        );
+        return;
+      }
+    }
+
+    showToast(`تم تحديث حالة الدرس إلى: ${label}`, 'success');
   }
 
   async function handleQuickHighlight(

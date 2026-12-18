@@ -120,6 +120,7 @@ interface RawReportDoc {
   personalDecision?: string;
   relatedReportIds?: string[];
   version?: number;
+  isArchived?: boolean;
   isDeleted?: boolean;
   createdAt?: Date | string;
   updatedAt?: Date | string;
@@ -232,6 +233,7 @@ export function serializeReport(doc: RawReportDoc): ReportItem {
       ? doc.relatedReportIds.map((id) => String(id)).filter(Boolean)
       : [],
     version: typeof doc.version === 'number' ? doc.version : 1,
+    ...(typeof doc.isArchived === 'boolean' ? { isArchived: doc.isArchived } : {}),
     isDeleted: Boolean(doc.isDeleted),
     createdAt: toIsoString(doc.createdAt),
     updatedAt: toIsoString(doc.updatedAt),
@@ -270,6 +272,7 @@ interface RawCourseDoc {
   accentColor?: string;
   tags?: string[];
   youtubeTarget?: boolean;
+  isArchived?: boolean;
   isDeleted?: boolean;
   createdAt?: Date | string;
   updatedAt?: Date | string;
@@ -324,6 +327,7 @@ export function serializeCourse(doc: RawCourseDoc): CourseItem {
     accentColor: doc.accentColor ?? '#0F766E',
     tags: Array.isArray(doc.tags) ? doc.tags : [],
     youtubeTarget: doc.youtubeTarget ?? true,
+    ...(typeof doc.isArchived === 'boolean' ? { isArchived: doc.isArchived } : {}),
     isDeleted: Boolean(doc.isDeleted),
     createdAt: toIsoString(doc.createdAt),
     updatedAt: toIsoString(doc.updatedAt),
@@ -433,6 +437,7 @@ interface RawStudyTopicDoc {
   accentColor?: string;
   tags?: string[];
   sourceAi?: string;
+  isArchived?: boolean;
   isDeleted?: boolean;
   createdAt?: Date | string;
   updatedAt?: Date | string;
@@ -470,6 +475,7 @@ export function serializeStudyTopic(doc: RawStudyTopicDoc): StudyTopicItem {
     accentColor: doc.accentColor ?? '#0F766E',
     tags: Array.isArray(doc.tags) ? doc.tags : [],
     sourceAi: doc.sourceAi ?? 'Gemini',
+    ...(typeof doc.isArchived === 'boolean' ? { isArchived: doc.isArchived } : {}),
     isDeleted: Boolean(doc.isDeleted),
     createdAt: toIsoString(doc.createdAt),
     updatedAt: toIsoString(doc.updatedAt),

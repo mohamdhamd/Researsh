@@ -85,7 +85,15 @@ export async function PATCH(
         new Set(parsed.data.tags.map((t) => t.trim()).filter(Boolean))
       );
     }
-    if (parsed.data.status !== undefined) updates.status = parsed.data.status;
+    if (parsed.data.status !== undefined) {
+      updates.status = parsed.data.status;
+      if (parsed.data.isArchived === undefined) {
+        updates.isArchived = parsed.data.status === 'completed';
+      }
+    }
+    if (parsed.data.isArchived !== undefined) {
+      updates.isArchived = parsed.data.isArchived;
+    }
     if (parsed.data.contentJson !== undefined) {
       updates.contentJson = parsed.data.contentJson;
     }

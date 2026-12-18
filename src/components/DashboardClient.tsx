@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   Bookmark,
   Brain,
   ExternalLink,
@@ -25,11 +27,13 @@ import { AiReportStudioModal } from '@/components/ai/AiReportStudioModal';
 import { ResumeCourseCard } from '@/components/dashboard/ResumeCourseCard';
 import { ReviewReminderStrip } from '@/components/dashboard/ReviewReminderStrip';
 import { ImportFileModal } from '@/components/files/ImportFileModal';
+import { isReportArchived } from '@/lib/archive';
 import type { ConvertedReportPayload } from '@/lib/import-to-tiptap';
 import {
   createReportLocalFirst,
   hydrateWorkspaceIntoDexie,
   matchesOfflineSearch,
+  patchReportLocalFirst,
   softDeleteReportLocalFirst,
   useLiveUserFolders,
   useLiveUserReports,
@@ -45,6 +49,7 @@ interface DashboardClientProps {
   initialFolderId?: string;
   initialStatus?: string;
   initialSearch?: string;
+  initialView?: 'active' | 'archive';
 }
 
 export function DashboardClient({
@@ -55,6 +60,7 @@ export function DashboardClient({
   initialFolderId = 'all',
   initialStatus = 'all',
   initialSearch = '',
+  initialView = 'active',
 }: DashboardClientProps) {
   const router = useRouter();
   const { user, isOnline, showToast } = useAppContext();
@@ -81,6 +87,9 @@ export function DashboardClient({
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [folderFilter, setFolderFilter] = useState(initialFolderId);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [archiveView, setArchiveView] = useState<'active' | 'archive'>(
+    initialView
+  );
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [fileImportModalOpen, setFileImportModalOpen] = useState(false);
@@ -95,6 +104,10 @@ export function DashboardClient({
   useEffect(() => {
     setStatusFilter(initialStatus);
   }, [initialStatus]);
+
+  useEffect(() => {
+    setArchiveView(initialView);
+  }, [initialView]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -127,22 +140,33 @@ export function DashboardClient({
   }, [folders]);
 
   const stats = useMemo(() => {
+    let activeCount = 0;
     let studying = 0;
-    let completed = 0;
+    let archivedCount = 0;
     for (const rep of reports) {
-      if (rep.status === 'studying') studying += 1;
-      if (rep.status === 'completed') completed += 1;
+      const archived = isReportArchived(rep);
+      if (archived) {
+        archivedCount += 1;
+      } else {
+        activeCount += 1;
+        if (rep.status === 'studying') studying += 1;
+      }
     }
     return {
       total: reports.length,
+      activeCount,
       studying,
-      completed,
+      archivedCount,
       foldersCount: folders.length,
     };
   }, [reports, folders.length]);
 
   const filteredReports = useMemo(() => {
     return reports.filter((rep) => {
+      const archived = isReportArchived(rep);
+      if (archiveView === 'active' && archived) return false;
+      if (archiveView === 'archive' && !archived) return false;
+
       if (folderFilter !== 'all') {
         if (folderFilter === 'unfiled') {
           if (rep.folderId) return false;
@@ -168,7 +192,25 @@ export function DashboardClient({
 
       return true;
     });
-  }, [reports, folderFilter, statusFilter, searchQuery, folderMap]);
+  }, [reports, archiveView, folderFilter, statusFilter, searchQuery, folderMap]);
+
+  async function handleToggleArchiveReport(report: ReportItem) {
+    if (!user?.id) return;
+    const nextArchived = !isReportArchived(report);
+    const updated = await patchReportLocalFirst({
+      userId: user.id,
+      clientId: report.clientId,
+      patch: { isArchived: nextArchived },
+    });
+    if (updated) {
+      showToast(
+        nextArchived
+          ? 'تم نقل التقرير إلى الأرشيف ✓'
+          : 'تم إرجاع التقرير لقائمة المذاكرة النشطة ✓',
+        'success'
+      );
+    }
+  }
 
   const hasActiveFilters =
     folderFilter !== 'all' || statusFilter !== 'all' || searchQuery.trim() !== '';
@@ -313,32 +355,46 @@ export function DashboardClient({
 
       {/* Calm KPI Summary Strip */}
       <section aria-label="ملخص الأبحاث" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 dark:border-[#262B38] dark:bg-[#12151C]">
+        <button
+          type="button"
+          onClick={() => {
+            setArchiveView('active');
+            setStatusFilter('all');
+          }}
+          className="rounded-2xl border border-[#E5E7EB] bg-white p-4 text-start transition-colors hover:border-[#0F766E]/40 dark:border-[#262B38] dark:bg-[#12151C] dark:hover:border-[#14B8A6]/40"
+        >
           <p className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
-            إجمالي التقارير
+            تقارير نشطة للمذاكرة
           </p>
           <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#111827] dark:text-[#F3F4F6]">
-            {stats.total}
+            {stats.activeCount}
           </p>
-        </div>
+        </button>
 
         <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 dark:border-[#262B38] dark:bg-[#12151C]">
           <p className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
-            قيد الدراسة
+            قيد الدراسة الآن
           </p>
           <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-400">
             {stats.studying}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 dark:border-[#262B38] dark:bg-[#12151C]">
+        <button
+          type="button"
+          onClick={() => {
+            setArchiveView('archive');
+            setStatusFilter('all');
+          }}
+          className="rounded-2xl border border-[#E5E7EB] bg-white p-4 text-start transition-colors hover:border-[#0F766E]/40 dark:border-[#262B38] dark:bg-[#12151C] dark:hover:border-[#14B8A6]/40"
+        >
           <p className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
-            تقارير مكتملة
+            في الأرشيف (المكتملة)
           </p>
           <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#0F766E] dark:text-[#14B8A6]">
-            {stats.completed}
+            {stats.archivedCount}
           </p>
-        </div>
+        </button>
 
         <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 dark:border-[#262B38] dark:bg-[#12151C]">
           <p className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
@@ -355,6 +411,54 @@ export function DashboardClient({
 
       {/* 7-Day Active Recall Reminder Strip */}
       <ReviewReminderStrip reports={reports} />
+
+      {/* Active vs Archive Segmented Tabs */}
+      <div
+        role="tablist"
+        aria-label="تصفية النشطة والأرشيف"
+        className="inline-flex w-full sm:w-auto rounded-2xl border border-[#E5E7EB] bg-[#F3F4F6] p-1 dark:border-[#262B38] dark:bg-[#1A1E28]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={archiveView === 'active'}
+          onClick={() => {
+            setArchiveView('active');
+            if (statusFilter === 'completed') setStatusFilter('all');
+          }}
+          className={`flex min-h-11 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${
+            archiveView === 'active'
+              ? 'bg-white text-[#0F766E] shadow-xs dark:bg-[#12151C] dark:text-[#14B8A6]'
+              : 'text-[#4B5563] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]'
+          }`}
+        >
+          <FileText className="h-4 w-4 shrink-0" />
+          <span>قيد المذاكرة والنشطة</span>
+          <span className="rounded-full bg-[#0F766E]/10 px-2 py-0.5 text-xs tabular-nums dark:bg-[#14B8A6]/15">
+            {stats.activeCount}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={archiveView === 'archive'}
+          onClick={() => {
+            setArchiveView('archive');
+            setStatusFilter('all');
+          }}
+          className={`flex min-h-11 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${
+            archiveView === 'archive'
+              ? 'bg-white text-[#0F766E] shadow-xs dark:bg-[#12151C] dark:text-[#14B8A6]'
+              : 'text-[#4B5563] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]'
+          }`}
+        >
+          <Archive className="h-4 w-4 shrink-0" />
+          <span>الأرشيف</span>
+          <span className="rounded-full bg-[#E5E7EB] px-2 py-0.5 text-xs tabular-nums text-[#374151] dark:bg-[#262B38] dark:text-[#D1D5DB]">
+            {stats.archivedCount}
+          </span>
+        </button>
+      </div>
 
       {/* Search & Filters Bar */}
       <section className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 sm:p-4 dark:border-[#262B38] dark:bg-[#12151C]">
@@ -433,14 +537,32 @@ export function DashboardClient({
           <h2 className="text-lg font-bold text-[#111827] dark:text-[#F3F4F6]">
             {reports.length === 0
               ? 'لا توجد تقارير محفوظة بعد'
-              : 'لا توجد نتائج مطابقة للبحث'}
+              : hasActiveFilters
+              ? 'لا توجد نتائج مطابقة للبحث'
+              : archiveView === 'archive'
+              ? 'الأرشيف فارغ حاليًا'
+              : 'رائع! خلّصت كل تقاريرك النشطة'}
           </h2>
           <p className="mt-1.5 max-w-md text-sm text-[#6B7280] dark:text-[#9CA3AF]">
             {reports.length === 0
               ? 'ابدأ بإضافة أول تقرير بحثي لتنظيم محتواه ومراجعه وملاحظاتك في مكان واحد.'
-              : 'جرّب تعديل كلمات البحث أو إزالة فلاتر المجلد والحالة لعرض باقي التقارير.'}
+              : hasActiveFilters
+              ? 'جرّب تعديل كلمات البحث أو إزالة فلاتر المجلد والحالة لعرض باقي التقارير.'
+              : archiveView === 'archive'
+              ? 'أي تقرير تعلّم عليه "مكتمل" أو تضغط على زر الأرشفة سينتقل هنا تلقائيًا للرجوع له في أي وقت.'
+              : 'كل تقاريرك المكتملة محفوظة بأمان في الأرشيف، وتقدر تبدأ تقرير جديد أو تسترجع تقرير للمراجعة.'}
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {!hasActiveFilters && archiveView === 'active' && stats.archivedCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setArchiveView('archive')}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-4 text-sm font-medium text-[#111827] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#F3F4F6]"
+              >
+                <Archive className="h-4 w-4" />
+                <span>فتح الأرشيف ({stats.archivedCount})</span>
+              </button>
+            ) : null}
             {hasActiveFilters ? (
               <button
                 type="button"
@@ -570,6 +692,28 @@ export function DashboardClient({
                       <ExternalLink className="h-4 w-4 shrink-0" />
                       <span>فتح التقرير</span>
                     </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleArchiveReport(report)}
+                      aria-label={
+                        archiveView === 'archive'
+                          ? `إرجاع تقرير ${report.title} للمذاكرة`
+                          : `أرشفة تقرير ${report.title}`
+                      }
+                      title={
+                        archiveView === 'archive'
+                          ? 'إرجاع لقائمة المذاكرة'
+                          : 'نقل للأرشيف'
+                      }
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#0F766E] dark:border-[#262B38] dark:bg-[#1A1E28] dark:text-[#9CA3AF] dark:hover:text-[#14B8A6]"
+                    >
+                      {archiveView === 'archive' ? (
+                        <ArchiveRestore className="h-4 w-4" />
+                      ) : (
+                        <Archive className="h-4 w-4" />
+                      )}
+                    </button>
 
                     <button
                       type="button"

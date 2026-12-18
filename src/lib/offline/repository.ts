@@ -513,6 +513,7 @@ export async function createReportLocalFirst(params: {
       new Set((params.relatedReportIds ?? []).map((id) => id.trim()).filter(Boolean))
     ),
     version: 1,
+    isArchived: (params.status ?? 'new') === 'completed',
     isDeleted: false,
     createdAt: now,
     updatedAt: now,
@@ -542,6 +543,7 @@ export async function createReportLocalFirst(params: {
       lastReviewedAt: record.lastReviewedAt,
       personalDecision: record.personalDecision,
       relatedReportIds: record.relatedReportIds,
+      isArchived: record.isArchived,
       baseUpdatedAt: null,
     },
   });
@@ -569,6 +571,7 @@ export async function patchReportLocalFirst(params: {
     lastReviewedAt: string | null;
     personalDecision: string;
     relatedReportIds: string[];
+    isArchived: boolean;
   }>;
 }): Promise<LocalReportRecord | null> {
   const db = getOfflineDb();
@@ -611,6 +614,13 @@ export async function patchReportLocalFirst(params: {
       ? params.patch.structuredSummary.tldr
       : existing.summary;
 
+  const nextArchived: boolean | undefined =
+    params.patch.isArchived !== undefined
+      ? params.patch.isArchived
+      : params.patch.status !== undefined
+      ? params.patch.status === 'completed'
+      : existing.isArchived;
+
   const updated: LocalReportRecord = {
     ...existing,
     ...(params.patch.folderId !== undefined
@@ -650,6 +660,7 @@ export async function patchReportLocalFirst(params: {
       ? { personalDecision: params.patch.personalDecision }
       : { personalDecision: existing.personalDecision ?? '' }),
     relatedReportIds: cleanRelatedIds,
+    ...(typeof nextArchived === 'boolean' ? { isArchived: nextArchived } : {}),
     version: existing.version + 1,
     updatedAt: now,
     syncStatus: 'pending',
@@ -678,6 +689,9 @@ export async function patchReportLocalFirst(params: {
       lastReviewedAt: updated.lastReviewedAt ?? null,
       personalDecision: updated.personalDecision ?? '',
       relatedReportIds: updated.relatedReportIds ?? [],
+      ...(typeof updated.isArchived === 'boolean'
+        ? { isArchived: updated.isArchived }
+        : {}),
       baseUpdatedAt,
     },
   });

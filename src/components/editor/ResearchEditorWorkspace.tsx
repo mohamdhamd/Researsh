@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { EditorContent, useEditor } from '@tiptap/react';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowRight,
   Bookmark,
   CheckCircle2,
@@ -86,6 +88,7 @@ import {
   unlinkReportsBidirectionalLocalFirst,
   useLiveUserReports,
 } from '@/lib/offline/repository';
+import { isReportArchived } from '@/lib/archive';
 import { formatArabicDate, REPORT_STATUS_META } from '@/lib/report-constants';
 import {
   extractHighlightsSummary,
@@ -432,6 +435,7 @@ export function ResearchEditorWorkspace({
         lastReviewedAt: string | null;
         personalDecision: string;
         relatedReportIds: string[];
+        isArchived: boolean;
       }>,
       successMsg?: string
     ): Promise<ReportItem | null> => {
@@ -488,6 +492,8 @@ export function ResearchEditorWorkspace({
     setDocSnapshot(contentJson);
 
     setSaving(true);
+    const statusBecameCompleted =
+      status === 'completed' && report.status !== 'completed';
     const updated = await patchReport(
       {
         title: title.trim(),
@@ -498,7 +504,11 @@ export function ResearchEditorWorkspace({
         contentJson,
         plainText,
       },
-      finishEditing ? 'تم الحفظ والعودة لوضع القراءة.' : 'تم حفظ التقرير.'
+      statusBecameCompleted
+        ? 'تم إكمال التقرير ونقله إلى الأرشيف ✓'
+        : finishEditing
+        ? 'تم الحفظ والعودة لوضع القراءة.'
+        : 'تم حفظ التقرير.'
     );
     setSaving(false);
 
@@ -1085,6 +1095,24 @@ export function ResearchEditorWorkspace({
     (f) => f.clientId === report.folderId || f._id === report.folderId
   );
   const statusMeta = REPORT_STATUS_META[status] ?? REPORT_STATUS_META.new;
+  const archived = isReportArchived(report);
+
+  async function handleToggleArchive() {
+    if (archived) {
+      const nextStatus: ReportStatus = status === 'completed' ? 'studying' : status;
+      setStatus(nextStatus);
+      await patchReport(
+        { isArchived: false, status: nextStatus },
+        'تم إرجاع التقرير إلى قائمة المذاكرة النشطة ✓'
+      );
+    } else {
+      setStatus('completed');
+      await patchReport(
+        { status: 'completed', isArchived: true },
+        '🎉 تم إكمال التقرير ونقله إلى الأرشيف ✓'
+      );
+    }
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -1234,12 +1262,41 @@ export function ResearchEditorWorkspace({
               {statusMeta.label}
             </span>
 
+            {archived && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#0F766E]/30 bg-[#0F766E]/10 px-2.5 py-1 text-xs font-semibold text-[#0F766E] dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]">
+                <Archive className="h-3 w-3" />
+                <span>في الأرشيف</span>
+              </span>
+            )}
+
             <span className="text-xs tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
               إصدار {report.version} • {formatArabicDate(report.updatedAt)}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleToggleArchive()}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs sm:text-sm font-semibold transition-colors ${
+                archived
+                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+              }`}
+            >
+              {archived ? (
+                <>
+                  <ArchiveRestore className="h-4 w-4 shrink-0" />
+                  <span>إرجاع للمذاكرة</span>
+                </>
+              ) : (
+                <>
+                  <Archive className="h-4 w-4 shrink-0" />
+                  <span>خلّصته (أرشفة)</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setMetadataOpen((prev) => !prev)}

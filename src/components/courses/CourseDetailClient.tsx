@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -27,6 +29,7 @@ import { useAppContext } from '@/components/AppProviders';
 import { BottomSheet } from '@/components/BottomSheet';
 import { AiCourseStudioModal } from '@/components/courses/AiCourseStudioModal';
 import { FormulaSheetTab } from '@/components/courses/FormulaSheetTab';
+import { isCourseArchived, MASTERED_LESSON_STATUSES } from '@/lib/archive';
 import type { CourseAiImportMode } from '@/lib/courses/course-json-doctor';
 import {
   COURSE_LEVEL_META,
@@ -55,7 +58,7 @@ import type {
 
 type CourseTab = 'syllabus' | 'formulas' | 'reports';
 
-const MASTERED_STATUSES = new Set(['mastered', 'ready_to_film', 'filmed']);
+const MASTERED_STATUSES = MASTERED_LESSON_STATUSES;
 
 export function CourseDetailClient({
   userId,
@@ -299,6 +302,19 @@ export function CourseDetailClient({
         orderIndex: currentUnitLessons.length,
         studyStatus: lessonStatus,
       });
+      if (
+        !MASTERED_STATUSES.has(lessonStatus) &&
+        isCourseArchived(effectiveCourse, {
+          lessonCount: progressStats.total,
+          masteredCount: progressStats.mastered,
+        })
+      ) {
+        await patchCourseLocalFirst({
+          userId: activeUserId,
+          clientId: effectiveCourse.clientId,
+          patch: { isArchived: false },
+        });
+      }
       setLessonModalOpen(false);
       showToast('تم إنشاء الدرس ✓', 'success');
       router.push(
@@ -454,6 +470,29 @@ export function CourseDetailClient({
     },
   ];
 
+  const courseArchived = isCourseArchived(effectiveCourse, {
+    lessonCount: progressStats.total,
+    masteredCount: progressStats.mastered,
+  });
+
+  async function handleToggleArchiveCourse() {
+    if (!activeUserId || !effectiveCourse) return;
+    const nextArchived = !courseArchived;
+    const updated = await patchCourseLocalFirst({
+      userId: activeUserId,
+      clientId: effectiveCourse.clientId,
+      patch: { isArchived: nextArchived },
+    });
+    if (updated) {
+      showToast(
+        nextArchived
+          ? 'تم نقل الكورس إلى الأرشيف ✓'
+          : 'تم إرجاع الكورس لقائمة المذاكرة النشطة ✓',
+        'success'
+      );
+    }
+  }
+
   return (
     <div className="space-y-5">
       {/* Course Header Card */}
@@ -473,18 +512,42 @@ export function CourseDetailClient({
               <span>كل الكورسات</span>
             </Link>
 
-            <button
-              type="button"
-              onClick={() => {
-                setEditCourseTitle(effectiveCourse.title);
-                setEditCourseDesc(effectiveCourse.description);
-                setEditCourseOpen(true);
-              }}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] px-3 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:text-[#D1D5DB] dark:hover:bg-[#1A1E28]"
-            >
-              <Edit3 className="h-4 w-4" />
-              <span>تعديل العنوان</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleToggleArchiveCourse()}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                  courseArchived
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                }`}
+              >
+                {courseArchived ? (
+                  <>
+                    <ArchiveRestore className="h-4 w-4 shrink-0" />
+                    <span>إرجاع للمذاكرة</span>
+                  </>
+                ) : (
+                  <>
+                    <Archive className="h-4 w-4 shrink-0" />
+                    <span>أرشفة الكورس</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEditCourseTitle(effectiveCourse.title);
+                  setEditCourseDesc(effectiveCourse.description);
+                  setEditCourseOpen(true);
+                }}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E5E7EB] px-3 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6] dark:border-[#262B38] dark:text-[#D1D5DB] dark:hover:bg-[#1A1E28]"
+              >
+                <Edit3 className="h-4 w-4" />
+                <span>تعديل العنوان</span>
+              </button>
+            </div>
           </div>
 
           <div>
@@ -496,6 +559,12 @@ export function CourseDetailClient({
               <span className="inline-flex items-center rounded-full border border-[#E5E7EB] px-2.5 py-0.5 text-xs font-semibold text-[#4B5563] dark:border-[#262B38] dark:text-[#9CA3AF]">
                 {COURSE_LEVEL_META[effectiveCourse.level]}
               </span>
+              {courseArchived && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#0F766E]/30 bg-[#0F766E]/10 px-2.5 py-0.5 text-xs font-bold text-[#0F766E] dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]">
+                  <Archive className="h-3 w-3" />
+                  <span>في الأرشيف</span>
+                </span>
+              )}
               {effectiveCourse.youtubeTarget && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-800 tabular-nums dark:border-purple-900/50 dark:bg-purple-950/40 dark:text-purple-200">
                   <Film className="h-3.5 w-3.5" />

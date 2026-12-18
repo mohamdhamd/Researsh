@@ -79,6 +79,7 @@ export interface IReport {
   personalDecision: string;
   relatedReportIds: string[];
   version: number;
+  isArchived?: boolean;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -199,6 +200,7 @@ const ReportSchema = new Schema<IReport>(
     personalDecision: { type: String, default: '' },
     relatedReportIds: { type: [String], default: [] },
     version: { type: Number, default: 1, min: 1 },
+    isArchived: { type: Boolean, index: true },
     isDeleted: { type: Boolean, default: false, index: true },
   },
   {

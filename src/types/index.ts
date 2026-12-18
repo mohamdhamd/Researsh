@@ -124,6 +124,7 @@ export interface ReportItem {
   personalDecision: string;
   relatedReportIds: string[];
   version: number;
+  isArchived?: boolean;
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
@@ -203,6 +204,7 @@ export interface CourseItem {
   accentColor: string;
   tags: string[];
   youtubeTarget: boolean;
+  isArchived?: boolean;
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
@@ -263,6 +265,7 @@ export interface StudyTopicItem {
   accentColor: string;
   tags: string[];
   sourceAi?: string;
+  isArchived?: boolean;
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;

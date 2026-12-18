@@ -9,6 +9,7 @@ export interface IStudyTopic extends Document {
   accentColor: string;
   tags: string[];
   sourceAi: string;
+  isArchived?: boolean;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -29,6 +30,7 @@ const StudyTopicSchema = new Schema<IStudyTopic>(
     accentColor: { type: String, default: '#0F766E', trim: true },
     tags: { type: [String], default: [] },
     sourceAi: { type: String, default: 'Gemini', trim: true, maxlength: 60 },
+    isArchived: { type: Boolean, index: true },
     isDeleted: { type: Boolean, default: false, index: true },
   },
   { timestamps: true, collection: 'research_study_topics' }

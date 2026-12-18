@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { EditorContent, useEditor } from '@tiptap/react';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -45,11 +47,13 @@ import {
 } from '@/components/editor/StudyDrawers';
 import { AiTopicStudioModal } from '@/components/topics/AiTopicStudioModal';
 import { useAudioPlayer } from '@/context/AudioPlayerContext';
+import { isStudyTopicArchived } from '@/lib/archive';
 import { extractPlainTextFromLessonDoc } from '@/lib/courses/extract-formulas';
 import {
   createStudySectionLocalFirst,
   hydrateStudyTopicsWorkspaceIntoDexie,
   patchStudySectionLocalFirst,
+  patchStudyTopicLocalFirst,
   softDeleteStudySectionLocalFirst,
   useLiveSingleStudyTopicBundle,
 } from '@/lib/offline/topics-repository';
@@ -366,23 +370,107 @@ export function TopicWorkspaceClient({
     }
   }
 
+  const topicArchived = effectiveTopic
+    ? isStudyTopicArchived(effectiveTopic, {
+        total: progress.total,
+        understood: progress.done,
+      })
+    : false;
+
+  async function syncTopicArchiveAfterSectionUpdate(
+    updatedSectionId: string,
+    nextStatus: StudySectionStatus
+  ): Promise<'archived' | 'restored' | null> {
+    if (!activeUserId || !effectiveTopic || sections.length === 0) return null;
+    const allUnderstood = sections.every((s) =>
+      s.clientId === updatedSectionId
+        ? nextStatus === 'understood'
+        : s.status === 'understood'
+    );
+    if (allUnderstood && !topicArchived) {
+      await patchStudyTopicLocalFirst({
+        userId: activeUserId,
+        clientId: effectiveTopic.clientId,
+        patch: { isArchived: true },
+      });
+      return 'archived';
+    }
+    if (!allUnderstood && nextStatus !== 'understood' && topicArchived) {
+      await patchStudyTopicLocalFirst({
+        userId: activeUserId,
+        clientId: effectiveTopic.clientId,
+        patch: { isArchived: false },
+      });
+      return 'restored';
+    }
+    return null;
+  }
+
+  async function handleToggleArchiveTopic() {
+    if (!activeUserId || !effectiveTopic) return;
+    const nextArchived = !topicArchived;
+    const updated = await patchStudyTopicLocalFirst({
+      userId: activeUserId,
+      clientId: effectiveTopic.clientId,
+      patch: { isArchived: nextArchived },
+    });
+    if (updated) {
+      showToast(
+        nextArchived
+          ? 'تم نقل الموضوع إلى الأرشيف ✓'
+          : 'تم إرجاع الموضوع لقائمة المذاكرة النشطة ✓',
+        'success'
+      );
+    }
+  }
+
   async function handleStatusChange(nextStatus: StudySectionStatus) {
     if (!activeSection) return;
-    await persistSection(
+    const ok = await persistSection(activeSection.clientId, {
+      status: nextStatus,
+    });
+    if (!ok) return;
+    const archiveChange = await syncTopicArchiveAfterSectionUpdate(
       activeSection.clientId,
-      { status: nextStatus },
-      `تم التحديث إلى: ${STUDY_SECTION_STATUS_META[nextStatus].label}`
+      nextStatus
     );
+    if (archiveChange === 'archived') {
+      showToast('🎉 خلّصت كل أجزاء الموضوع! تم نقله إلى الأرشيف ✓', 'success');
+    } else if (archiveChange === 'restored') {
+      showToast('تم إرجاع الموضوع لقائمة المذاكرة النشطة ✓', 'success');
+    } else {
+      showToast(
+        `تم التحديث إلى: ${STUDY_SECTION_STATUS_META[nextStatus].label}`,
+        'success'
+      );
+    }
   }
 
   async function handleCompleteAndNext() {
     if (!activeSection) return;
-    await persistSection(activeSection.clientId, { status: 'understood' });
+    const ok = await persistSection(activeSection.clientId, {
+      status: 'understood',
+    });
+    if (!ok) return;
+    const archiveChange = await syncTopicArchiveAfterSectionUpdate(
+      activeSection.clientId,
+      'understood'
+    );
     if (nextSection) {
-      showToast('عاش! تم إنهاء الجزء والانتقال للتالي ✓', 'success');
+      showToast(
+        archiveChange === 'archived'
+          ? '🎉 خلّصت كل أجزاء الموضوع وتم نقله للأرشيف ✓'
+          : 'عاش! تم إنهاء الجزء والانتقال للتالي ✓',
+        'success'
+      );
       switchSection(nextSection.clientId);
     } else {
-      showToast('ممتاز! أتممت كل أجزاء هذا الموضوع ✓', 'success');
+      showToast(
+        archiveChange === 'archived'
+          ? '🎉 ممتاز! أتممت كل أجزاء الموضوع وتم نقله للأرشيف ✓'
+          : 'ممتاز! أتممت كل أجزاء هذا الموضوع ✓',
+        'success'
+      );
     }
   }
 
@@ -483,6 +571,13 @@ export function TopicWorkspaceClient({
         orderIndex: sections.length,
         status: 'studying',
       });
+      if (topicArchived) {
+        await patchStudyTopicLocalFirst({
+          userId: activeUserId,
+          clientId: effectiveTopic.clientId,
+          patch: { isArchived: false },
+        });
+      }
       setNewSecOpen(false);
       setNewSecTitle('');
       setNewSecTldr('');
@@ -671,6 +766,28 @@ export function TopicWorkspaceClient({
 
               <button
                 type="button"
+                onClick={() => void handleToggleArchiveTopic()}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                  topicArchived
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                }`}
+              >
+                {topicArchived ? (
+                  <>
+                    <ArchiveRestore className="h-4 w-4 shrink-0" />
+                    <span>إرجاع للمذاكرة</span>
+                  </>
+                ) : (
+                  <>
+                    <Archive className="h-4 w-4 shrink-0" />
+                    <span>أرشفة الموضوع</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setNewSecOpen(true)}
                 className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3 text-xs font-bold dark:border-[#262B38] dark:bg-[#1A1E28]"
               >
@@ -689,6 +806,12 @@ export function TopicWorkspaceClient({
               <span className="text-xs font-bold text-[#0F766E] tabular-nums dark:text-[#14B8A6]">
                 {progress.done} / {progress.total} فُهمت ({progress.pct}%)
               </span>
+              {topicArchived && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#0F766E]/30 bg-[#0F766E]/10 px-2.5 py-0.5 text-xs font-bold text-[#0F766E] dark:border-[#14B8A6]/35 dark:bg-[#14B8A6]/15 dark:text-[#14B8A6]">
+                  <Archive className="h-3 w-3" />
+                  <span>في الأرشيف</span>
+                </span>
+              )}
             </div>
             <h1 dir="auto" className="text-lg font-bold sm:text-xl">
               {effectiveTopic.title}
@@ -1293,6 +1416,13 @@ export function TopicWorkspaceClient({
         targetSection={activeSection}
         existingSectionCount={sections.length}
         onSaved={(createdId) => {
+          if (aiMode === 'add_section' && topicArchived && activeUserId && effectiveTopic) {
+            void patchStudyTopicLocalFirst({
+              userId: activeUserId,
+              clientId: effectiveTopic.clientId,
+              patch: { isArchived: false },
+            });
+          }
           if (createdId) switchSection(createdId);
         }}
       />

@@ -82,6 +82,7 @@ const SyncReportChangeSchema = z.object({
     lastReviewedAt: z.string().nullable().optional(),
     personalDecision: z.string().trim().max(5000).optional(),
     relatedReportIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+    isArchived: z.boolean().optional(),
     isDeleted: z.boolean().optional(),
   }),
 });
@@ -118,6 +119,7 @@ const SyncCourseChangeSchema = z.object({
     accentColor: z.string().trim().max(20).optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
     youtubeTarget: z.boolean().optional(),
+    isArchived: z.boolean().optional(),
     isDeleted: z.boolean().optional(),
   }),
 });
@@ -174,6 +176,7 @@ const SyncStudyTopicChangeSchema = z.object({
       .optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(25).optional(),
     sourceAi: z.string().trim().max(60).optional(),
+    isArchived: z.boolean().optional(),
     isDeleted: z.boolean().optional(),
   }),
 });
@@ -408,6 +411,11 @@ export async function POST(request: Request) {
               rChange.payload.personalDecision ?? existing.personalDecision ?? '',
             relatedReportIds:
               rChange.payload.relatedReportIds ?? existing.relatedReportIds ?? [],
+            ...(typeof rChange.payload.isArchived === 'boolean'
+              ? { isArchived: rChange.payload.isArchived }
+              : typeof existing.isArchived === 'boolean'
+              ? { isArchived: existing.isArchived }
+              : {}),
             version: 1,
             isDeleted: false,
           });
@@ -520,6 +528,10 @@ export async function POST(request: Request) {
         );
       }
 
+      if (rChange.payload.isArchived !== undefined) {
+        setFields.isArchived = rChange.payload.isArchived;
+      }
+
       await ReportModel.findOneAndUpdate(
         { userId: auth.userObjectId, clientId: rChange.clientId },
         {
@@ -626,6 +638,9 @@ export async function POST(request: Request) {
       }
       if (cChange.payload.youtubeTarget !== undefined) {
         courseSet.youtubeTarget = cChange.payload.youtubeTarget;
+      }
+      if (cChange.payload.isArchived !== undefined) {
+        courseSet.isArchived = cChange.payload.isArchived;
       }
 
       await CourseModel.findOneAndUpdate(
@@ -803,6 +818,9 @@ export async function POST(request: Request) {
       }
       if (tChange.payload.sourceAi !== undefined) {
         topicSet.sourceAi = tChange.payload.sourceAi;
+      }
+      if (tChange.payload.isArchived !== undefined) {
+        topicSet.isArchived = tChange.payload.isArchived;
       }
 
       await StudyTopicModel.findOneAndUpdate(

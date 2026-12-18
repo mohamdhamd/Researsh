@@ -11,6 +11,7 @@ export interface ICourse extends Document {
   accentColor: string;
   tags: string[];
   youtubeTarget: boolean;
+  isArchived?: boolean;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -36,6 +37,7 @@ const CourseSchema = new Schema<ICourse>(
     accentColor: { type: String, default: '#0F766E', trim: true },
     tags: { type: [String], default: [] },
     youtubeTarget: { type: Boolean, default: true },
+    isArchived: { type: Boolean, index: true },
     isDeleted: { type: Boolean, default: false, index: true },
   },
   { timestamps: true, collection: 'research_courses' }

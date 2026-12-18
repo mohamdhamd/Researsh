@@ -44,6 +44,9 @@ export async function PATCH(
     if (parsed.data.youtubeTarget !== undefined) {
       updates.youtubeTarget = parsed.data.youtubeTarget;
     }
+    if (parsed.data.isArchived !== undefined) {
+      updates.isArchived = parsed.data.isArchived;
+    }
     if (parsed.data.isDeleted !== undefined) {
       updates.isDeleted = parsed.data.isDeleted;
     }
